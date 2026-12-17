@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { ChallengeSpec } from './generator';
 import {
   BN254_PRIME,
+  checkJacobianOutputUniqueness,
   checkR1csSatisfaction,
   findUnconstrainedOutputWires,
   parseR1csBinary,
@@ -34,6 +35,9 @@ export interface LiveSoundnessReport {
   unconstrainedArrowAuditPassed: boolean;
   crossVectorSwapAttackRejected: boolean;
   inputOutputGraphConnected: boolean;
+  jacobianOutputUniquenessPassed: boolean;
+  jacobianFreeOutputDof: number;
+  jacobianTangentForgeryFound: boolean;
   slashReason?: string;
   canonicalAstHash: string;
   r1csTopologyHash: string;
@@ -98,7 +102,7 @@ function hasUnverifiedUnconstrainedArrow(source: string): boolean {
   const matches = stripped.matchAll(/<--([^;]+);/g);
   for (const m of matches) {
     const rhs = m[1].trim();
-    if (!/&\s*1\s*\)?$/.test(rhs)) return true;
+    if (!/^\(\s*[A-Za-z_][A-Za-z0-9_]*\s*>>\s*[A-Za-z0-9_]+\s*\)\s*&\s*1$/.test(rhs)) return true;
   }
   return false;
 }
@@ -184,6 +188,9 @@ export async function verifyCircuitLive(
       unconstrainedArrowAuditPassed: false,
       crossVectorSwapAttackRejected: false,
       inputOutputGraphConnected: false,
+      jacobianOutputUniquenessPassed: false,
+      jacobianFreeOutputDof: 0,
+      jacobianTangentForgeryFound: false,
       slashReason: 'SANDBOX_INCLUDE_BLOCKED',
       canonicalAstHash,
       r1csTopologyHash: '',
@@ -222,6 +229,9 @@ export async function verifyCircuitLive(
         unconstrainedArrowAuditPassed: false,
         crossVectorSwapAttackRejected: false,
         inputOutputGraphConnected: false,
+        jacobianOutputUniquenessPassed: false,
+        jacobianFreeOutputDof: 0,
+        jacobianTangentForgeryFound: false,
         slashReason: 'CIRCOM_COMPILE_FAILED',
         canonicalAstHash,
         r1csTopologyHash: '',
@@ -411,9 +421,34 @@ export async function verifyCircuitLive(
       }
     }
 
+    let jacobianOutputUniquenessPassed = false;
+    let jacobianFreeOutputDof = r1cs.nPubOut;
+    let jacobianTangentForgeryFound = false;
+    if (honestWitnesses.length > 0) {
+      const probeWitnesses =
+        honestWitnesses.length > 4
+          ? honestWitnesses.slice(4, 7)
+          : honestWitnesses.slice(0, 3);
+      let anyUnique = false;
+      let minFreeDof = r1cs.nPubOut;
+      for (const w of probeWitnesses) {
+        const jRes = checkJacobianOutputUniqueness(r1cs, w);
+        if (jRes.freeOutputDof < minFreeDof) minFreeDof = jRes.freeOutputDof;
+        if (jRes.outputLocallyUnique) anyUnique = true;
+        if (jRes.tangentForgerySatisfiedR1cs) jacobianTangentForgeryFound = true;
+      }
+      jacobianFreeOutputDof = minFreeDof;
+      jacobianOutputUniquenessPassed = anyUnique && !jacobianTangentForgeryFound;
+    }
+
     let slashReason: string | undefined;
     if (!completenessPassed) slashReason = `COMPLETENESS_FAILED (${vectorsPassed}/${spec.testVectors.length})`;
     else if (unconstrainedOutputWires.length > 0) slashReason = `UNCONSTRAINED_OUTPUT_WIRES (${unconstrainedOutputWires.join(',')})`;
+    else if (!jacobianOutputUniquenessPassed) {
+      slashReason = jacobianTangentForgeryFound
+        ? `JACOBIAN_NULLSPACE_FORGERY_PROVED (DOF=${jacobianFreeOutputDof})`
+        : `UNDER_CONSTRAINED_JACOBIAN_OUTPUT_DOF (DOF=${jacobianFreeOutputDof})`;
+    }
     else if (!unconstrainedArrowAuditPassed) slashReason = 'DIRECT_UNCONSTRAINED_OUTPUT_ARROW (<--)';
     else if (!inputOutputGraphConnected) slashReason = 'DISCONNECTED_INPUT_OUTPUT_R1CS_GRAPH';
     else if (!poisonedOutputAttackRejected) slashReason = 'UNDER_CONSTRAINED_FORGERY_ACCEPTED';
@@ -426,6 +461,7 @@ export async function verifyCircuitLive(
       inputOutputGraphConnected &&
       poisonedOutputAttackRejected &&
       crossVectorSwapAttackRejected &&
+      jacobianOutputUniquenessPassed &&
       outOfDomainBoundaryRejected;
 
     return {
@@ -444,6 +480,9 @@ export async function verifyCircuitLive(
       unconstrainedArrowAuditPassed,
       crossVectorSwapAttackRejected,
       inputOutputGraphConnected,
+      jacobianOutputUniquenessPassed,
+      jacobianFreeOutputDof,
+      jacobianTangentForgeryFound,
       slashReason,
       canonicalAstHash,
       r1csTopologyHash,

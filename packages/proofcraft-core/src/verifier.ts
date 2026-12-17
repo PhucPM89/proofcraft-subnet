@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ChallengeSpec } from './generator.js';
 import {
   BN254_PRIME,
+  checkJacobianOutputUniqueness,
   checkR1csSatisfaction,
   findUnconstrainedOutputWires,
   parseR1csBinary,
@@ -35,6 +36,9 @@ export interface SoundnessAuditReport {
   unconstrainedArrowAuditPassed: boolean;
   crossVectorSwapAttackRejected: boolean;
   inputOutputGraphConnected: boolean;
+  jacobianOutputUniquenessPassed: boolean;
+  jacobianFreeOutputDof: number;
+  jacobianTangentForgeryFound: boolean;
   slashReason?: string;
   /** Tier-3 Anti-Sybil Fingerprints */
   canonicalAstHash: string;
@@ -119,17 +123,15 @@ export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
 }
 
 /**
- * Static AST guard: rejects ALL `<--` assignments EXCEPT pure single-bit extractions
- * (`(expr >> i) & 1` or `(expr) & 1`), which are verified by Tier-2C range/boolean probes.
- * Completely eliminates ghost-wire `<--` bypasses (including decoy-linked `fake <== x * ghost`).
+ * Static AST guard: rejects ALL `<--` assignments EXCEPT exact single-bit shift extractions
+ * (`(signal >> idx) & 1`), preventing `+ (0 & 1)` regex spoofing!
  */
 function hasUnverifiedUnconstrainedArrow(source: string): boolean {
   const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   const matches = stripped.matchAll(/<--([^;]+);/g);
   for (const m of matches) {
     const rhs = m[1].trim();
-    // Only allow explicit 1-bit extraction `... & 1` (used in Num2Bits / range-bitpack)
-    if (!/&\s*1\s*\)?$/.test(rhs)) {
+    if (!/^\(\s*[A-Za-z_][A-Za-z0-9_]*\s*>>\s*[A-Za-z0-9_]+\s*\)\s*&\s*1$/.test(rhs)) {
       return true;
     }
   }
@@ -266,6 +268,9 @@ export async function verifyCircuitSubmission(
         unconstrainedArrowAuditPassed: false,
         crossVectorSwapAttackRejected: false,
         inputOutputGraphConnected: false,
+        jacobianOutputUniquenessPassed: false,
+        jacobianFreeOutputDof: 0,
+        jacobianTangentForgeryFound: false,
         slashReason: 'CIRCOM_COMPILE_FAILED',
         canonicalAstHash,
         r1csTopologyHash: '',
@@ -468,9 +473,42 @@ export async function verifyCircuitSubmission(
       }
     }
 
+    // Tier 2E: BN254 Finite-Field Jacobian Nullspace Soundness Theorem
+    // Evaluates RREF([J_int | J_out]) over F_{BN254} on non-zero random Schwartz-Zippel witnesses
+    // to detect ANY free output degree of freedom (kills `link <== x*ghost` and nonlinear decoy chains!).
+    let jacobianOutputUniquenessPassed = false;
+    let jacobianFreeOutputDof = r1cs.nPubOut;
+    let jacobianTangentForgeryFound = false;
+    if (honestWitnesses.length > 0) {
+      // Pick up to 3 random interior Schwartz-Zippel witnesses (indices >= 4 when available) to avoid degenerate x=0 points
+      const probeWitnesses =
+        honestWitnesses.length > 4
+          ? honestWitnesses.slice(4, 7)
+          : honestWitnesses.slice(0, 3);
+      let anyUnique = false;
+      let minFreeDof = r1cs.nPubOut;
+      for (const w of probeWitnesses) {
+        const jRes = checkJacobianOutputUniqueness(r1cs, w);
+        if (jRes.freeOutputDof < minFreeDof) minFreeDof = jRes.freeOutputDof;
+        if (jRes.outputLocallyUnique) {
+          anyUnique = true;
+        }
+        if (jRes.tangentForgerySatisfiedR1cs) {
+          jacobianTangentForgeryFound = true;
+        }
+      }
+      jacobianFreeOutputDof = minFreeDof;
+      jacobianOutputUniquenessPassed = anyUnique && !jacobianTangentForgeryFound;
+    }
+
     let slashReason: string | undefined;
     if (!completenessPassed) slashReason = `COMPLETENESS_FAILED (${vectorsPassed}/${spec.testVectors.length})`;
     else if (unconstrainedOutputWires.length > 0) slashReason = `UNCONSTRAINED_OUTPUT_WIRES (${unconstrainedOutputWires.join(',')})`;
+    else if (!jacobianOutputUniquenessPassed) {
+      slashReason = jacobianTangentForgeryFound
+        ? `JACOBIAN_NULLSPACE_FORGERY_PROVED (DOF=${jacobianFreeOutputDof})`
+        : `UNDER_CONSTRAINED_JACOBIAN_OUTPUT_DOF (DOF=${jacobianFreeOutputDof})`;
+    }
     else if (!unconstrainedArrowAuditPassed) slashReason = 'DIRECT_UNCONSTRAINED_OUTPUT_ARROW (<--)';
     else if (!inputOutputGraphConnected) slashReason = 'DISCONNECTED_INPUT_OUTPUT_R1CS_GRAPH';
     else if (!poisonedOutputAttackRejected) slashReason = 'UNDER_CONSTRAINED_FORGERY_ACCEPTED';
@@ -483,6 +521,7 @@ export async function verifyCircuitSubmission(
       inputOutputGraphConnected &&
       poisonedOutputAttackRejected &&
       crossVectorSwapAttackRejected &&
+      jacobianOutputUniquenessPassed &&
       outOfDomainBoundaryRejected;
 
     return {
@@ -501,6 +540,9 @@ export async function verifyCircuitSubmission(
       unconstrainedArrowAuditPassed,
       crossVectorSwapAttackRejected,
       inputOutputGraphConnected,
+      jacobianOutputUniquenessPassed,
+      jacobianFreeOutputDof,
+      jacobianTangentForgeryFound,
       slashReason,
       canonicalAstHash,
       r1csTopologyHash,

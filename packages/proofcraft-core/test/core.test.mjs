@@ -416,3 +416,56 @@ test('13. v2.0 First-Principles Upgrade (Schwartz-Zippel Ephemeral Validator Ent
   const rand2 = s2.testVectors.slice(4).map((v) => v.inputs.x);
   assert.notDeepEqual(rand1, rand2, 'Secret Schwartz-Zippel vectors MUST NOT be predictable from public epoch/family');
 });
+
+test('14. v2.1 Zero-Day Kill-Shot (Tier-2E BN254 Jacobian Nullspace): defeats 3-line `link <== x*ghost + (0&1)` AND nonlinear `g2 <== ghost^2; link <== x*g2` decoy chains', async () => {
+  const spec = generateChallenge('horner-poly', 140);
+  const coeffs = spec.params.coeffs;
+  const d = spec.params.degree;
+  let expr = `${coeffs[d]}`;
+  for (let k = d - 1; k >= 0; k--) expr = `(${expr}) * x + ${coeffs[k]}`;
+
+  // Exploit A: 3-line bilinear input-coupled ghost wire + (0 & 1) regex spoof
+  const bilinearZeroDay = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    `    signal ghost <-- (${expr}) + (0 & 1);`,
+    '    signal link <== x * ghost;',
+    '    y <== ghost + 0 * link;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const auditA = await verifyCircuitSubmission(spec, bilinearZeroDay);
+  assert.equal(auditA.compiledOk, true, auditA.compileError);
+  assert.equal(auditA.completenessPassed, true, 'zero-day computes exact polynomial honestly');
+  assert.equal(auditA.inputOutputGraphConnected, true, 'zero-day bypassed naive I/O graph connectivity');
+  assert.equal(auditA.crossVectorSwapAttackRejected, true, 'zero-day bypassed naive cross-vector swap');
+  assert.equal(auditA.jacobianOutputUniquenessPassed, false, 'Tier-2E Jacobian MUST detect free output DOF');
+  assert.equal(auditA.jacobianFreeOutputDof, 1);
+  assert.equal(auditA.jacobianTangentForgeryFound, true, 'Jacobian nullspace MUST auto-solve exact forged R1CS witness w+delta!');
+  assert.equal(auditA.soundnessPassed, false);
+  assert.equal(auditA.unconstrainedArrowAuditPassed, false, 'Tightened bit-shift regex also blocks +(0&1)');
+
+  // Exploit B: Nonlinear quadratic decoy chain `g2 <== ghost^2; link <== x * g2;`
+  const nonlinearDecoy = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    `    signal ghost <-- ${expr};`,
+    '    signal g2 <== ghost * ghost;',
+    '    signal link <== x * g2;',
+    '    y <== ghost + 0 * link;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const auditB = await verifyCircuitSubmission(spec, nonlinearDecoy);
+  assert.equal(auditB.compiledOk, true, auditB.compileError);
+  assert.equal(auditB.completenessPassed, true);
+  assert.equal(auditB.jacobianOutputUniquenessPassed, false, 'Tier-2E Jacobian MUST detect nonlinear decoy output DOF');
+  assert.equal(auditB.jacobianFreeOutputDof, 1);
+  assert.equal(auditB.soundnessPassed, false);
+});

@@ -76,6 +76,7 @@ def run_validator(netuid: int, network: str, wallet_name: str, hotkey_name: str,
             challenge_id=challenge["challengeId"],
             epoch=epoch,
             family=family,
+            seed_hex=challenge["seedHex"],
             baseline_circom=challenge["baselineCircom"],
             baseline_constraints=challenge["baselineConstraints"],
         )

@@ -15,6 +15,7 @@ class ProofCraftCommitSynapse(bt.Synapse):
     challenge_id: str
     epoch: int
     family: str
+    seed_hex: str
     baseline_circom: str
     baseline_constraints: int
     # Populated by Miner in Phase A

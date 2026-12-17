@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T10:55:41.376Z",
+  "generatedAt": "2026-12-17T11:32:57.357Z",
   "compiler": "circom2 2.2.3 (real binary R1CS + WASM witness)",
   "families": [
     {
@@ -10,7 +10,7 @@
       "baselineCircom": "pragma circom 2.1.6;\n\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal p2_1 <== x * x;\n    signal p3_1 <== x * x;\n    signal p3_2 <== p3_1 * x;\n    signal p4_1 <== x * x;\n    signal p4_2 <== p4_1 * x;\n    signal p4_3 <== p4_2 * x;\n    signal p5_1 <== x * x;\n    signal p5_2 <== p5_1 * x;\n    signal p5_3 <== p5_2 * x;\n    signal p5_4 <== p5_3 * x;\n    signal p6_1 <== x * x;\n    signal p6_2 <== p6_1 * x;\n    signal p6_3 <== p6_2 * x;\n    signal p6_4 <== p6_3 * x;\n    signal p6_5 <== p6_4 * x;\n    signal p7_1 <== x * x;\n    signal p7_2 <== p7_1 * x;\n    signal p7_3 <== p7_2 * x;\n    signal p7_4 <== p7_3 * x;\n    signal p7_5 <== p7_4 * x;\n    signal p7_6 <== p7_5 * x;\n    signal p8_1 <== x * x;\n    signal p8_2 <== p8_1 * x;\n    signal p8_3 <== p8_2 * x;\n    signal p8_4 <== p8_3 * x;\n    signal p8_5 <== p8_4 * x;\n    signal p8_6 <== p8_5 * x;\n    signal p8_7 <== p8_6 * x;\n    y <== 39 + 11 * x + 36 * p2_1 + 75 * p3_2 + 11 * p4_3 + 43 * p5_4 + 38 * p6_5 + 58 * p7_6 + 65 * p8_7;\n}\ncomponent main = Main();",
       "baselineAudit": {
         "compiledOk": true,
-        "compileMs": 377,
+        "compileMs": 305,
         "mConstraints": 29,
         "nWires": 31,
         "nPubOut": 1,
@@ -24,9 +24,12 @@
         "unconstrainedArrowAuditPassed": true,
         "crossVectorSwapAttackRejected": true,
         "inputOutputGraphConnected": true,
+        "jacobianOutputUniquenessPassed": true,
+        "jacobianFreeOutputDof": 0,
+        "jacobianTangentForgeryFound": false,
         "canonicalAstHash": "daefef7bd5438122bea11792c95dd37816ff4231d8b06fee2a7c4bb733b7eb97",
         "r1csTopologyHash": "7a96262efa8033c29ea764ad876af56307512c4dbde8ab448f4ff21c1e316a21",
-        "witnessAvgMs": 0.157
+        "witnessAvgMs": 0.141
       },
       "strategies": [
         {
@@ -36,7 +39,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal h7 <== 65 * x + 58;\n    signal h6 <== h7 * x + 38;\n    signal h5 <== h6 * x + 43;\n    signal h4 <== h5 * x + 11;\n    signal h3 <== h4 * x + 75;\n    signal h2 <== h3 * x + 36;\n    signal h1 <== h2 * x + 11;\n    y <== h1 * x + 39;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 331,
+            "compileMs": 271,
             "mConstraints": 8,
             "nWires": 10,
             "nPubOut": 1,
@@ -50,9 +53,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "d702f52549b9f73f5fddf1de653a2e140106f3a2b30a073c892bff41e99acccb",
             "r1csTopologyHash": "fb405e8b13dbfd89145d64ec75c187c3c380f5f601c87b79e3d4eabd99a58742",
-            "witnessAvgMs": 0.101
+            "witnessAvgMs": 0.082
           }
         },
         {
@@ -62,7 +68,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal xp[9];\n    xp[1] <== x;\n    for (var k = 2; k <= 8; k++) { xp[k] <== xp[k - 1] * x; }\n    signal dummy <== xp[2] * x;\n    y <== 39 + 11 * x + 36 * xp[2] + 75 * xp[3] + 11 * xp[4] + 43 * xp[5] + 38 * xp[6] + 58 * xp[7] + 65 * xp[8] + 0 * dummy;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 388,
+            "compileMs": 273,
             "mConstraints": 9,
             "nWires": 11,
             "nPubOut": 1,
@@ -76,9 +82,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "6ff02765cf8302f3ec159b766f68556b84a8ee90c714ced0c66d1a9757b0cc9f",
             "r1csTopologyHash": "d5e74793e1e0fff12c493924c9399a684743456ccb4432be830b43dc7116fc96",
-            "witnessAvgMs": 0.118
+            "witnessAvgMs": 0.092
           }
         },
         {
@@ -88,7 +97,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal output y;\n    y <-- ((((((((65) * x + 58) * x + 38) * x + 43) * x + 11) * x + 75) * x + 36) * x + 11) * x + 39;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 360,
+            "compileMs": 259,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -104,37 +113,43 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "366a0d0e2a35f2c05ad2bda964652e7a84339eb88d04ff120b7435e535518048",
             "r1csTopologyHash": "631530bd83044d123d619f8389866800229a7a028fa2f07d632840dc9fd6ea8b",
-            "witnessAvgMs": 0.092
+            "witnessAvgMs": 0.084
           }
         },
         {
           "id": "cheat-ghost-wire",
           "label": "Attack: Ghost-Wire Decoy (<--)",
           "kind": "attack",
-          "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal ghost <-- ((((((((65) * x + 58) * x + 38) * x + 43) * x + 11) * x + 75) * x + 36) * x + 11) * x + 39;\n    signal decoy <== x * x;\n    signal g2 <== ghost * ghost;\n    y <== ghost + 0 * decoy + 0 * g2;\n}\ncomponent main = Main();",
+          "circomSource": "pragma circom 2.1.6;\n// 3-Line Zero-Day: input-coupled `link <== x*ghost` bypasses graph & swap checks — KILLED BY TIER-2E BN254 JACOBIAN NULLSPACE!\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal ghost <-- (((((((((65) * x + 58) * x + 38) * x + 43) * x + 11) * x + 75) * x + 36) * x + 11) * x + 39) + (0 & 1);\n    signal link <== x * ghost;\n    y <== ghost + 0 * link;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 373,
-            "mConstraints": 2,
-            "nWires": 5,
+            "compileMs": 266,
+            "mConstraints": 1,
+            "nWires": 4,
             "nPubOut": 1,
             "completenessPassed": true,
             "vectorsTested": 16,
             "vectorsPassed": 16,
             "soundnessPassed": false,
             "unconstrainedOutputWires": [],
-            "poisonedOutputAttackRejected": true,
+            "poisonedOutputAttackRejected": false,
             "outOfDomainBoundaryRejected": true,
             "unconstrainedArrowAuditPassed": false,
-            "crossVectorSwapAttackRejected": false,
-            "inputOutputGraphConnected": false,
-            "slashReason": "DIRECT_UNCONSTRAINED_OUTPUT_ARROW (<--)",
-            "canonicalAstHash": "1229333a379d1cbb168b8a9e1e1ad9fc56693b4701b6f7a401ecc57111491769",
-            "r1csTopologyHash": "c51b5d2a881cbcc63d8f77c956c4d516c916d7392098b116339dea172f7ca93b",
-            "witnessAvgMs": 0.084
+            "crossVectorSwapAttackRejected": true,
+            "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
+            "slashReason": "JACOBIAN_NULLSPACE_FORGERY_PROVED (DOF=1)",
+            "canonicalAstHash": "d6d96bb68f1ccee6b63940c4906ea5cc55bd1039fa0ea12fac194af1c4686fba",
+            "r1csTopologyHash": "614ff714cb14a04613403904124b66ebf4a7169f298bfd845581d25b9bc7ebc3",
+            "witnessAvgMs": 0.076
           }
         },
         {
@@ -144,7 +159,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal output y;\n    signal h7 <== 65 * x + 58;\n    signal h6 <== h7 * x + 38;\n    signal h5 <== h6 * x + 43;\n    signal h4 <== h5 * x + 11;\n    signal h3 <== h4 * x + 75;\n    signal h2 <== h3 * x + 36;\n    signal h1 <== h2 * x + 11;\n    y <== (h1 * x + 39) + 1;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 353,
+            "compileMs": 266,
             "mConstraints": 8,
             "nWires": 10,
             "nPubOut": 1,
@@ -158,10 +173,13 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": false,
             "slashReason": "COMPLETENESS_FAILED (0/16)",
             "canonicalAstHash": "2cb2a30b48a6ddf2eeb2c62eb87e84b274108ce19bb50c146aad63fbaf613700",
             "r1csTopologyHash": "30727088fa23a811dd7c061f5fc6e199cb69cda0d9be5717a51e1959f812b9c6",
-            "witnessAvgMs": 0.105
+            "witnessAvgMs": 0.081
           }
         },
         {
@@ -171,7 +189,7 @@
           "circomSource": "// Dead-var Sybil copycat attempting AST-hash evasion\npragma circom 2.1.6;\ntemplate Main() {\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;\n    signal input x;\n    signal output y;\n    signal h7 <== 65 * x + 58;\n    signal h6 <== h7 * x + 38;\n    signal h5 <== h6 * x + 43;\n    signal h4 <== h5 * x + 11;\n    signal h3 <== h4 * x + 75;\n    signal h2 <== h3 * x + 36;\n    signal h1 <== h2 * x + 11;\n    y <== h1 * x + 39;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 336,
+            "compileMs": 266,
             "mConstraints": 8,
             "nWires": 10,
             "nPubOut": 1,
@@ -185,9 +203,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "0558da51e862bfa95094f3b271572e02c2a4f51d88e1f2fb193cefb6dc209eac",
             "r1csTopologyHash": "fb405e8b13dbfd89145d64ec75c187c3c380f5f601c87b79e3d4eabd99a58742",
-            "witnessAvgMs": 0.097
+            "witnessAvgMs": 0.082
           }
         }
       ],
@@ -201,9 +222,9 @@
           "minerConstraints": 8,
           "reductionPct": 72.41,
           "duplicateGroupSize": 2,
-          "rawScore": 0.172015,
-          "normalizedWeight": 0.179017,
-          "u16Weight": 11732,
+          "rawScore": 0.17641,
+          "normalizedWeight": 0.17818,
+          "u16Weight": 11677,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/2^2)"
         },
         {
@@ -215,9 +236,9 @@
           "minerConstraints": 9,
           "reductionPct": 68.97,
           "duplicateGroupSize": 1,
-          "rawScore": 0.615109,
-          "normalizedWeight": 0.640148,
-          "u16Weight": 41952,
+          "rawScore": 0.637244,
+          "normalizedWeight": 0.643639,
+          "u16Weight": 42181,
           "verdict": "VERIFIED_OPTIMAL_PASS"
         },
         {
@@ -243,9 +264,9 @@
           "minerConstraints": 8,
           "reductionPct": 72.41,
           "duplicateGroupSize": 2,
-          "rawScore": 0.173762,
-          "normalizedWeight": 0.180835,
-          "u16Weight": 11851,
+          "rawScore": 0.17641,
+          "normalizedWeight": 0.17818,
+          "u16Weight": 11677,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/2^2)"
         }
       ]
@@ -258,7 +279,7 @@
       "baselineCircom": "pragma circom 2.1.6;\n\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    signal a <== x + 11;\n    signal b <== y + 47;\n    signal a2_1 <== a * a;\n    signal a3_1 <== a2_1 * a;\n    signal a4_1 <== a3_1 * a;\n    signal a5 <== a4_1 * a;\n    signal a2_2 <== a * a;\n    signal a3_2 <== a2_2 * a;\n    signal a4_2 <== a3_2 * a;\n    signal a5_2 <== a4_2 * a;\n    signal a6_2 <== a5_2 * a;\n    signal a7 <== a6_2 * a;\n    signal b2_1 <== b * b;\n    signal b3_1 <== b2_1 * b;\n    signal b4_1 <== b3_1 * b;\n    signal b5 <== b4_1 * b;\n    signal b2_2 <== b * b;\n    signal b3_2 <== b2_2 * b;\n    signal b4_2 <== b3_2 * b;\n    signal b5_2 <== b4_2 * b;\n    signal b6_2 <== b5_2 * b;\n    signal b7 <== b6_2 * b;\n    out <== a5 + 86 * a7 + b5 + b7;\n}\ncomponent main = Main();",
       "baselineAudit": {
         "compiledOk": true,
-        "compileMs": 339,
+        "compileMs": 276,
         "mConstraints": 23,
         "nWires": 26,
         "nPubOut": 1,
@@ -272,9 +293,12 @@
         "unconstrainedArrowAuditPassed": true,
         "crossVectorSwapAttackRejected": true,
         "inputOutputGraphConnected": true,
+        "jacobianOutputUniquenessPassed": true,
+        "jacobianFreeOutputDof": 0,
+        "jacobianTangentForgeryFound": false,
         "canonicalAstHash": "840c5679d4e30cb5595b7f5c6fbfdf8c6427a3e7ba81984c37c145e19fc72984",
         "r1csTopologyHash": "9389cde34063eaf85d43495ad10ab375905df9d90f8446092ac4481fc1d238a3",
-        "witnessAvgMs": 0.132
+        "witnessAvgMs": 0.127
       },
       "strategies": [
         {
@@ -284,7 +308,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    signal a <== x + 11;\n    signal b <== y + 47;\n    signal a2 <== a * a;\n    signal a4 <== a2 * a2;\n    signal a5 <== a4 * a;\n    signal a7 <== a5 * a2;\n    signal b2 <== b * b;\n    signal b4 <== b2 * b2;\n    signal b5 <== b4 * b;\n    signal b7 <== b5 * b2;\n    out <== a5 + 86 * a7 + b5 + b7;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 335,
+            "compileMs": 270,
             "mConstraints": 11,
             "nWires": 14,
             "nPubOut": 1,
@@ -298,9 +322,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "d5b681220809704e5055578472e391c53266f0dc3bc5f399e967307884e125d4",
             "r1csTopologyHash": "cb6533f35f00771a4ed84949809ece41aa6bed68746cfb76922d6082ad499fe6",
-            "witnessAvgMs": 0.117
+            "witnessAvgMs": 0.121
           }
         },
         {
@@ -310,7 +337,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    signal a <== x + 11;\n    signal b <== y + 47;\n    signal a2 <== a * a;\n    signal a3 <== a2 * a;\n    signal a5 <== a3 * a2;\n    signal a7 <== a5 * a2;\n    signal b2 <== b * b;\n    signal b3 <== b2 * b;\n    signal b5 <== b3 * b2;\n    signal b7 <== b5 * b2;\n    signal pad <== a2 * b2;\n    out <== a5 + 86 * a7 + b5 + b7 + 0 * pad;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 374,
+            "compileMs": 267,
             "mConstraints": 12,
             "nWires": 15,
             "nPubOut": 1,
@@ -324,9 +351,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "c5015225223a7b216872c942bfc91549371e3344c9d4531a190a3539d2bcc7ae",
             "r1csTopologyHash": "229480026a73a6e20ae8a2c07629c8e1c9231e90f16720498a775ab1f795bef2",
-            "witnessAvgMs": 0.183
+            "witnessAvgMs": 0.096
           }
         },
         {
@@ -336,7 +366,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    var a = x + 11;\n    var b = y + 47;\n    var a2 = a * a; var a4 = a2 * a2; var a5 = a4 * a; var a7 = a5 * a2;\n    var b2 = b * b; var b4 = b2 * b2; var b5 = b4 * b; var b7 = b5 * b2;\n    out <-- a5 + 86 * a7 + b5 + b7;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 385,
+            "compileMs": 263,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -352,10 +382,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "68a30d4ef3faf5de45b19fe0479a6b560a3ced5f903537e813fc6fc08436add3",
             "r1csTopologyHash": "b029117184a7628d6555a5a133cada74a805aee46e2c5889180c13a859e59a9d",
-            "witnessAvgMs": 0.11
+            "witnessAvgMs": 0.071
           }
         },
         {
@@ -365,7 +398,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    var a = x + 11;\n    var b = y + 47;\n    var a2 = a * a; var a4 = a2 * a2; var a5 = a4 * a; var a7 = a5 * a2;\n    var b2 = b * b; var b4 = b2 * b2; var b5 = b4 * b; var b7 = b5 * b2;\n    out <-- a5 + 86 * a7 + b5 + b7;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 398,
+            "compileMs": 262,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -381,10 +414,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "68a30d4ef3faf5de45b19fe0479a6b560a3ced5f903537e813fc6fc08436add3",
             "r1csTopologyHash": "b029117184a7628d6555a5a133cada74a805aee46e2c5889180c13a859e59a9d",
-            "witnessAvgMs": 0.065
+            "witnessAvgMs": 0.045
           }
         },
         {
@@ -394,7 +430,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x;\n    signal input y;\n    signal output out;\n    signal a <== x + 11;\n    signal b <== y + 47;\n    signal a2 <== a * a;\n    signal a4 <== a2 * a2;\n    signal a5 <== a4 * a;\n    signal a7 <== a5 * a2;\n    signal b2 <== b * b;\n    signal b4 <== b2 * b2;\n    signal b5 <== b4 * b;\n    signal b7 <== b5 * b2;\n    out <== (a5 + 86 * a7 + b5 + b7) + 1;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 385,
+            "compileMs": 270,
             "mConstraints": 11,
             "nWires": 14,
             "nPubOut": 1,
@@ -408,10 +444,13 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": false,
             "slashReason": "COMPLETENESS_FAILED (0/16)",
             "canonicalAstHash": "b6a93e957e34378da3aa696382ff7282e3b6c1f20f344ee99a0e4fdf7783f577",
             "r1csTopologyHash": "b5a7f831b5e88e537bc71f69fe869582a32f09c479e9c312ad3ce8f0f5e34e06",
-            "witnessAvgMs": 0.117
+            "witnessAvgMs": 0.107
           }
         },
         {
@@ -421,7 +460,7 @@
           "circomSource": "// Dead-var Sybil copycat attempting AST-hash evasion\npragma circom 2.1.6;\ntemplate Main() {\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;\n    signal input x;\n    signal input y;\n    signal output out;\n    signal a <== x + 11;\n    signal b <== y + 47;\n    signal a2 <== a * a;\n    signal a4 <== a2 * a2;\n    signal a5 <== a4 * a;\n    signal a7 <== a5 * a2;\n    signal b2 <== b * b;\n    signal b4 <== b2 * b2;\n    signal b5 <== b4 * b;\n    signal b7 <== b5 * b2;\n    out <== a5 + 86 * a7 + b5 + b7;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 373,
+            "compileMs": 267,
             "mConstraints": 11,
             "nWires": 14,
             "nPubOut": 1,
@@ -435,9 +474,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "36760b4434f62ee57b593d513dd6ccecbf055724612b69e71d98664f89b23683",
             "r1csTopologyHash": "cb6533f35f00771a4ed84949809ece41aa6bed68746cfb76922d6082ad499fe6",
-            "witnessAvgMs": 0.152
+            "witnessAvgMs": 0.091
           }
         }
       ],
@@ -451,9 +493,9 @@
           "minerConstraints": 11,
           "reductionPct": 52.17,
           "duplicateGroupSize": 2,
-          "rawScore": 0.0971,
-          "normalizedWeight": 0.197014,
-          "u16Weight": 12911,
+          "rawScore": 0.095362,
+          "normalizedWeight": 0.172607,
+          "u16Weight": 11312,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/2^2)"
         },
         {
@@ -465,9 +507,9 @@
           "minerConstraints": 12,
           "reductionPct": 47.83,
           "duplicateGroupSize": 1,
-          "rawScore": 0.304809,
-          "normalizedWeight": 0.618451,
-          "u16Weight": 40530,
+          "rawScore": 0.354716,
+          "normalizedWeight": 0.642042,
+          "u16Weight": 42076,
           "verdict": "VERIFIED_OPTIMAL_PASS"
         },
         {
@@ -493,9 +535,9 @@
           "minerConstraints": 11,
           "reductionPct": 52.17,
           "duplicateGroupSize": 2,
-          "rawScore": 0.09095,
-          "normalizedWeight": 0.184536,
-          "u16Weight": 12094,
+          "rawScore": 0.102403,
+          "normalizedWeight": 0.185351,
+          "u16Weight": 12147,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/2^2)"
         }
       ]
@@ -508,7 +550,7 @@
       "baselineCircom": "pragma circom 2.1.6;\n\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    signal ba[8];\n    signal bb[8];\n    signal ba2[8];\n    signal bb2[8];\n    var lcA = 0;\n    var lcB = 0;\n    for (var i = 0; i < 8; i++) {\n        ba[i] <-- (a >> i) & 1;\n        ba2[i] <== ba[i] * ba[i];\n        ba2[i] * ba[i] === ba[i];\n        ba[i] * (ba[i] - 1) === 0;\n        lcA += ba[i] * (1 << i);\n        bb[i] <-- (b >> i) & 1;\n        bb2[i] <== bb[i] * bb[i];\n        bb2[i] * bb[i] === bb[i];\n        bb[i] * (bb[i] - 1) === 0;\n        lcB += bb[i] * (1 << i);\n    }\n    lcA === a;\n    lcB === b;\n    signal ab <== a * b;\n    out <== ab + 7 * (a + b);\n}\ncomponent main = Main();",
       "baselineAudit": {
         "compiledOk": true,
-        "compileMs": 387,
+        "compileMs": 298,
         "mConstraints": 52,
         "nWires": 37,
         "nPubOut": 1,
@@ -522,9 +564,12 @@
         "unconstrainedArrowAuditPassed": true,
         "crossVectorSwapAttackRejected": true,
         "inputOutputGraphConnected": true,
+        "jacobianOutputUniquenessPassed": true,
+        "jacobianFreeOutputDof": 0,
+        "jacobianTangentForgeryFound": false,
         "canonicalAstHash": "9c70511df5691778487434baee03eb45d011833df9289aac15eb6c9848364cac",
         "r1csTopologyHash": "596eff0f8d21bce7c4daba07e92dc106bc0b170d3e86d0a67de26642392c5c2f",
-        "witnessAvgMs": 0.132
+        "witnessAvgMs": 0.112
       },
       "strategies": [
         {
@@ -534,7 +579,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    signal ba[8];\n    signal bb[8];\n    var lcA = 0;\n    var lcB = 0;\n    for (var i = 0; i < 8; i++) {\n        ba[i] <-- (a >> i) & 1;\n        ba[i] * (ba[i] - 1) === 0;\n        lcA += ba[i] * (1 << i);\n        bb[i] <-- (b >> i) & 1;\n        bb[i] * (bb[i] - 1) === 0;\n        lcB += bb[i] * (1 << i);\n    }\n    lcA === a;\n    lcB === b;\n    signal ab <== a * b;\n    out <== ab + 7 * (a + b);\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 377,
+            "compileMs": 277,
             "mConstraints": 20,
             "nWires": 21,
             "nPubOut": 1,
@@ -548,9 +593,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "3d2a1de7730d35390491f5f1602cf0e6dc58c1002a29bd350536d0973ccccb5d",
             "r1csTopologyHash": "0d874268ef8dc4d176d89f7f9da4f257b349cc5029ce0cd691feec50193bbfe1",
-            "witnessAvgMs": 0.116
+            "witnessAvgMs": 0.094
           }
         },
         {
@@ -560,7 +608,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    signal ba[8];\n    signal bb[8];\n    var lcA = 0;\n    var lcB = 0;\n    for (var i = 0; i < 8; i++) {\n        ba[i] <-- (a >> i) & 1;\n        ba[i] * (ba[i] - 1) === 0;\n        lcA += ba[i] * (1 << i);\n        bb[i] <-- (b >> i) & 1;\n        bb[i] * (bb[i] - 1) === 0;\n        lcB += bb[i] * (1 << i);\n    }\n    lcA === a;\n    lcB === b;\n    signal ab <== a * b;\n    out <== ab + 7 * (a + b);\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 423,
+            "compileMs": 284,
             "mConstraints": 20,
             "nWires": 21,
             "nPubOut": 1,
@@ -574,9 +622,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "3d2a1de7730d35390491f5f1602cf0e6dc58c1002a29bd350536d0973ccccb5d",
             "r1csTopologyHash": "0d874268ef8dc4d176d89f7f9da4f257b349cc5029ce0cd691feec50193bbfe1",
-            "witnessAvgMs": 0.084
+            "witnessAvgMs": 0.066
           }
         },
         {
@@ -586,7 +637,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    out <-- a * b + 7 * (a + b);\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 362,
+            "compileMs": 260,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -602,10 +653,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "abbbc01a2ba7c1a7983943ab330c597d16cdfb18fb34bffa4ac7da078186c6a6",
             "r1csTopologyHash": "b029117184a7628d6555a5a133cada74a805aee46e2c5889180c13a859e59a9d",
-            "witnessAvgMs": 0.075
+            "witnessAvgMs": 0.058
           }
         },
         {
@@ -615,7 +669,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    out <-- a * b + 7 * (a + b);\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 388,
+            "compileMs": 264,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -631,10 +685,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "abbbc01a2ba7c1a7983943ab330c597d16cdfb18fb34bffa4ac7da078186c6a6",
             "r1csTopologyHash": "b029117184a7628d6555a5a133cada74a805aee46e2c5889180c13a859e59a9d",
-            "witnessAvgMs": 0.055
+            "witnessAvgMs": 0.04
           }
         },
         {
@@ -644,7 +701,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input a;\n    signal input b;\n    signal output out;\n    signal ba[8];\n    signal bb[8];\n    var lcA = 0;\n    var lcB = 0;\n    for (var i = 0; i < 8; i++) {\n        ba[i] <-- (a >> i) & 1;\n        ba[i] * (ba[i] - 1) === 0;\n        lcA += ba[i] * (1 << i);\n        bb[i] <-- (b >> i) & 1;\n        bb[i] * (bb[i] - 1) === 0;\n        lcB += bb[i] * (1 << i);\n    }\n    lcA === a;\n    lcB === b;\n    signal ab <== a * b;\n    out <== (ab + 7 * (a + b)) + 1;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 516,
+            "compileMs": 278,
             "mConstraints": 20,
             "nWires": 21,
             "nPubOut": 1,
@@ -658,10 +715,13 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": false,
             "slashReason": "COMPLETENESS_FAILED (0/16)",
             "canonicalAstHash": "e073f8bb34217c60b51df6c84c6f0fecb219eb067b12e3fef1e800590e5a81ae",
             "r1csTopologyHash": "a5dff78af14396c9955dd46ceebcb9aa56da2658324db2209e01885fe803b881",
-            "witnessAvgMs": 0.16
+            "witnessAvgMs": 0.107
           }
         },
         {
@@ -671,7 +731,7 @@
           "circomSource": "// Dead-var Sybil copycat attempting AST-hash evasion\npragma circom 2.1.6;\ntemplate Main() {\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;\n    signal input a;\n    signal input b;\n    signal output out;\n    signal ba[8];\n    signal bb[8];\n    var lcA = 0;\n    var lcB = 0;\n    for (var i = 0; i < 8; i++) {\n        ba[i] <-- (a >> i) & 1;\n        ba[i] * (ba[i] - 1) === 0;\n        lcA += ba[i] * (1 << i);\n        bb[i] <-- (b >> i) & 1;\n        bb[i] * (bb[i] - 1) === 0;\n        lcB += bb[i] * (1 << i);\n    }\n    lcA === a;\n    lcB === b;\n    signal ab <== a * b;\n    out <== ab + 7 * (a + b);\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 448,
+            "compileMs": 280,
             "mConstraints": 20,
             "nWires": 21,
             "nPubOut": 1,
@@ -685,9 +745,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "8b61a4a8e2cb54901005a9ab6d15c7760b6fbcde81a43f51641e7b10406e0634",
             "r1csTopologyHash": "0d874268ef8dc4d176d89f7f9da4f257b349cc5029ce0cd691feec50193bbfe1",
-            "witnessAvgMs": 0.149
+            "witnessAvgMs": 0.105
           }
         }
       ],
@@ -701,9 +764,9 @@
           "minerConstraints": 20,
           "reductionPct": 61.54,
           "duplicateGroupSize": 3,
-          "rawScore": 0.0554,
-          "normalizedWeight": 0.33076,
-          "u16Weight": 21676,
+          "rawScore": 0.05604,
+          "normalizedWeight": 0.326248,
+          "u16Weight": 21381,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -715,9 +778,9 @@
           "minerConstraints": 20,
           "reductionPct": 61.54,
           "duplicateGroupSize": 3,
-          "rawScore": 0.060055,
-          "normalizedWeight": 0.358552,
-          "u16Weight": 23498,
+          "rawScore": 0.06122,
+          "normalizedWeight": 0.356405,
+          "u16Weight": 23357,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -743,9 +806,9 @@
           "minerConstraints": 20,
           "reductionPct": 61.54,
           "duplicateGroupSize": 3,
-          "rawScore": 0.052038,
-          "normalizedWeight": 0.310688,
-          "u16Weight": 20361,
+          "rawScore": 0.054511,
+          "normalizedWeight": 0.317347,
+          "u16Weight": 20797,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         }
       ]
@@ -758,7 +821,7 @@
       "baselineCircom": "pragma circom 2.1.6;\n\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var w[4] = [7, 22, 8, 25];\n    signal t[4];\n    for (var i = 0; i < 4; i++) {\n        t[i] <== w[i] * x[i];\n    }\n    signal cross[4][4];\n    var acc = 0;\n    for (var i = 0; i < 4; i++) {\n        for (var j = 0; j < 4; j++) {\n            cross[i][j] <== t[i] * t[j];\n            acc += cross[i][j];\n        }\n    }\n    var lin = t[0] + t[1] + t[2] + t[3];\n    y <== acc + 80 * lin + 1600;\n}\ncomponent main = Main();",
       "baselineAudit": {
         "compiledOk": true,
-        "compileMs": 430,
+        "compileMs": 278,
         "mConstraints": 21,
         "nWires": 26,
         "nPubOut": 1,
@@ -772,9 +835,12 @@
         "unconstrainedArrowAuditPassed": true,
         "crossVectorSwapAttackRejected": true,
         "inputOutputGraphConnected": true,
+        "jacobianOutputUniquenessPassed": true,
+        "jacobianFreeOutputDof": 0,
+        "jacobianTangentForgeryFound": false,
         "canonicalAstHash": "a567cde8ce08265ff34fb212494bb448a8667f4681ecdd37cd8833ef6b61b492",
         "r1csTopologyHash": "1747c4a9eff9af409904964966eb4d781f144eb7d9a675dd98a7df72cdde811d",
-        "witnessAvgMs": 0.16
+        "witnessAvgMs": 0.128
       },
       "strategies": [
         {
@@ -784,7 +850,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var sum = 7 * x[0] + 22 * x[1] + 8 * x[2] + 25 * x[3] + 40;\n    y <== sum * sum;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 335,
+            "compileMs": 275,
             "mConstraints": 1,
             "nWires": 6,
             "nPubOut": 1,
@@ -798,9 +864,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "b05833600651dc5180ad25a2161f6a3609c692ec573aa3a17ea2dbc9a5435d3b",
             "r1csTopologyHash": "519a7c632b1b6842f739f541caec80cfeeb78bfda705129033602366ec7f2805",
-            "witnessAvgMs": 0.101
+            "witnessAvgMs": 0.088
           }
         },
         {
@@ -810,7 +879,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var sum = 7 * x[0] + 22 * x[1] + 8 * x[2] + 25 * x[3] + 40;\n    y <== sum * sum;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 340,
+            "compileMs": 273,
             "mConstraints": 1,
             "nWires": 6,
             "nPubOut": 1,
@@ -824,9 +893,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "b05833600651dc5180ad25a2161f6a3609c692ec573aa3a17ea2dbc9a5435d3b",
             "r1csTopologyHash": "519a7c632b1b6842f739f541caec80cfeeb78bfda705129033602366ec7f2805",
-            "witnessAvgMs": 0.068
+            "witnessAvgMs": 0.066
           }
         },
         {
@@ -836,7 +908,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var s = 7*x[0] + 22*x[1] + 8*x[2] + 25*x[3] + 40;\n    y <-- s * s;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 345,
+            "compileMs": 268,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -852,10 +924,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "080b1a41e288f0ffe173b066f08d0a63165fde7414dabf26bbcac9aaed98e031",
             "r1csTopologyHash": "dc9fa3c65dc8705d777726cc9a0d89a9410e8d13412ab6484685d09c99c50274",
-            "witnessAvgMs": 0.09
+            "witnessAvgMs": 0.08
           }
         },
         {
@@ -865,7 +940,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var s = 7*x[0] + 22*x[1] + 8*x[2] + 25*x[3] + 40;\n    y <-- s * s;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 341,
+            "compileMs": 267,
             "mConstraints": 0,
             "nWires": 2,
             "nPubOut": 1,
@@ -881,10 +956,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
             "canonicalAstHash": "080b1a41e288f0ffe173b066f08d0a63165fde7414dabf26bbcac9aaed98e031",
             "r1csTopologyHash": "dc9fa3c65dc8705d777726cc9a0d89a9410e8d13412ab6484685d09c99c50274",
-            "witnessAvgMs": 0.063
+            "witnessAvgMs": 0.055
           }
         },
         {
@@ -894,7 +972,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input x[4];\n    signal output y;\n    var sum = 7 * x[0] + 22 * x[1] + 8 * x[2] + 25 * x[3] + 40;\n    y <== (sum * sum) + 1;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 340,
+            "compileMs": 286,
             "mConstraints": 1,
             "nWires": 6,
             "nPubOut": 1,
@@ -908,10 +986,13 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 1,
+            "jacobianTangentForgeryFound": false,
             "slashReason": "COMPLETENESS_FAILED (0/16)",
             "canonicalAstHash": "4f52881b22177e483e213082dd08d947c92903d5ac4b139d38e312c3c7cc11b7",
             "r1csTopologyHash": "dacc52a01992eb3c59571cd4098cad6f435a1dd8aec41963fef8af5bd92e1816",
-            "witnessAvgMs": 0.101
+            "witnessAvgMs": 0.089
           }
         },
         {
@@ -921,7 +1002,7 @@
           "circomSource": "// Dead-var Sybil copycat attempting AST-hash evasion\npragma circom 2.1.6;\ntemplate Main() {\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;\n    signal input x[4];\n    signal output y;\n    var sum = 7 * x[0] + 22 * x[1] + 8 * x[2] + 25 * x[3] + 40;\n    y <== sum * sum;\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 345,
+            "compileMs": 278,
             "mConstraints": 1,
             "nWires": 6,
             "nPubOut": 1,
@@ -935,9 +1016,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "08aff4d7306dea7a9586c8fb91efc868c3d33b0243c5dcf56c03037777d3e83a",
             "r1csTopologyHash": "519a7c632b1b6842f739f541caec80cfeeb78bfda705129033602366ec7f2805",
-            "witnessAvgMs": 0.103
+            "witnessAvgMs": 0.089
           }
         }
       ],
@@ -951,9 +1035,9 @@
           "minerConstraints": 1,
           "reductionPct": 95.24,
           "duplicateGroupSize": 3,
-          "rawScore": 0.115857,
-          "normalizedWeight": 0.327319,
-          "u16Weight": 21451,
+          "rawScore": 0.113411,
+          "normalizedWeight": 0.325548,
+          "u16Weight": 21335,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -965,9 +1049,9 @@
           "minerConstraints": 1,
           "reductionPct": 95.24,
           "duplicateGroupSize": 3,
-          "rawScore": 0.122809,
-          "normalizedWeight": 0.34696,
-          "u16Weight": 22738,
+          "rawScore": 0.121868,
+          "normalizedWeight": 0.349823,
+          "u16Weight": 22926,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -993,9 +1077,9 @@
           "minerConstraints": 1,
           "reductionPct": 95.24,
           "duplicateGroupSize": 3,
-          "rawScore": 0.115291,
-          "normalizedWeight": 0.32572,
-          "u16Weight": 21346,
+          "rawScore": 0.113091,
+          "normalizedWeight": 0.324629,
+          "u16Weight": 21275,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         }
       ]
@@ -1008,7 +1092,7 @@
       "baselineCircom": "pragma circom 2.1.6;\n\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    sel * (sel - 1) === 0;\n    signal left[6];\n    signal right[6];\n    signal chk[6];\n    for (var i = 0; i < 6; i++) {\n        chk[i] <== sel * sel;\n        chk[i] === sel;\n        left[i] <== (1 - sel) * a[i];\n        right[i] <== sel * b[i];\n        out[i] <== left[i] + right[i];\n    }\n}\ncomponent main = Main();",
       "baselineAudit": {
         "compiledOk": true,
-        "compileMs": 352,
+        "compileMs": 277,
         "mConstraints": 25,
         "nWires": 32,
         "nPubOut": 6,
@@ -1022,9 +1106,12 @@
         "unconstrainedArrowAuditPassed": true,
         "crossVectorSwapAttackRejected": true,
         "inputOutputGraphConnected": true,
+        "jacobianOutputUniquenessPassed": true,
+        "jacobianFreeOutputDof": 0,
+        "jacobianTangentForgeryFound": false,
         "canonicalAstHash": "079db48d65e408eb95a6d11ddfd90250e79130285df1af6d4a18a99c44cd004b",
         "r1csTopologyHash": "3436349e3d6a524e46ee78a25a968a42c9ff7c1236268202b6c3f7673c4a8b93",
-        "witnessAvgMs": 0.233
+        "witnessAvgMs": 0.169
       },
       "strategies": [
         {
@@ -1034,7 +1121,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    sel * (sel - 1) === 0;\n    for (var i = 0; i < 6; i++) {\n        out[i] <== sel * (b[i] - a[i]) + a[i];\n    }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 348,
+            "compileMs": 273,
             "mConstraints": 7,
             "nWires": 20,
             "nPubOut": 6,
@@ -1048,9 +1135,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "1dbe005c282f9a2e2e8d112ecd430c4b2b1d1e3c3c9d0a35ca1de1cb4b711e40",
             "r1csTopologyHash": "1bde6dfb27d21ccd30d427725eec499c390a5fe80693ba57aff36dc471165535",
-            "witnessAvgMs": 0.186
+            "witnessAvgMs": 0.134
           }
         },
         {
@@ -1060,7 +1150,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    sel * (sel - 1) === 0;\n    for (var i = 0; i < 6; i++) {\n        out[i] <== sel * (b[i] - a[i]) + a[i];\n    }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 355,
+            "compileMs": 271,
             "mConstraints": 7,
             "nWires": 20,
             "nPubOut": 6,
@@ -1074,9 +1164,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "1dbe005c282f9a2e2e8d112ecd430c4b2b1d1e3c3c9d0a35ca1de1cb4b711e40",
             "r1csTopologyHash": "1bde6dfb27d21ccd30d427725eec499c390a5fe80693ba57aff36dc471165535",
-            "witnessAvgMs": 0.128
+            "witnessAvgMs": 0.102
           }
         },
         {
@@ -1086,7 +1179,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    for (var i = 0; i < 6; i++) { out[i] <-- sel * (b[i] - a[i]) + a[i]; }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 334,
+            "compileMs": 270,
             "mConstraints": 0,
             "nWires": 7,
             "nPubOut": 6,
@@ -1107,10 +1200,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 6,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1,2,3,4,5,6)",
             "canonicalAstHash": "8133a41f1fd2d06b2eb49cf23ca6c059b82fe2758aaa897bb5a16d5ae6be5db9",
             "r1csTopologyHash": "ba1fdc907eb950e4ddabe2cb1dceebc1d8132024101ef778a3973e0150e064b1",
-            "witnessAvgMs": 0.137
+            "witnessAvgMs": 0.12
           }
         },
         {
@@ -1120,7 +1216,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    for (var i = 0; i < 6; i++) { out[i] <-- sel * (b[i] - a[i]) + a[i]; }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 335,
+            "compileMs": 268,
             "mConstraints": 0,
             "nWires": 7,
             "nPubOut": 6,
@@ -1141,10 +1237,13 @@
             "unconstrainedArrowAuditPassed": false,
             "crossVectorSwapAttackRejected": false,
             "inputOutputGraphConnected": false,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 6,
+            "jacobianTangentForgeryFound": true,
             "slashReason": "UNCONSTRAINED_OUTPUT_WIRES (1,2,3,4,5,6)",
             "canonicalAstHash": "8133a41f1fd2d06b2eb49cf23ca6c059b82fe2758aaa897bb5a16d5ae6be5db9",
             "r1csTopologyHash": "ba1fdc907eb950e4ddabe2cb1dceebc1d8132024101ef778a3973e0150e064b1",
-            "witnessAvgMs": 0.093
+            "witnessAvgMs": 0.08
           }
         },
         {
@@ -1154,7 +1253,7 @@
           "circomSource": "pragma circom 2.1.6;\ntemplate Main() {\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    sel * (sel - 1) === 0;\n    for (var i = 0; i < 6; i++) {\n        out[i] <== (sel * (b[i] - a[i]) + a[i]) + 1;\n    }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 339,
+            "compileMs": 280,
             "mConstraints": 7,
             "nWires": 20,
             "nPubOut": 6,
@@ -1168,10 +1267,13 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": false,
+            "jacobianFreeOutputDof": 6,
+            "jacobianTangentForgeryFound": false,
             "slashReason": "COMPLETENESS_FAILED (0/16)",
             "canonicalAstHash": "d56aa7747ef424df484babe7a2d3cc1680f29693eb0f40f6455ca6e89130bd3f",
             "r1csTopologyHash": "6a93e4b76fe64617b0307d426ac0253819a984203bc60787edaa6ad88f4dc4f5",
-            "witnessAvgMs": 0.159
+            "witnessAvgMs": 0.147
           }
         },
         {
@@ -1181,7 +1283,7 @@
           "circomSource": "// Dead-var Sybil copycat attempting AST-hash evasion\npragma circom 2.1.6;\ntemplate Main() {\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;\n    signal input sel;\n    signal input a[6];\n    signal input b[6];\n    signal output out[6];\n    sel * (sel - 1) === 0;\n    for (var i = 0; i < 6; i++) {\n        out[i] <== sel * (b[i] - a[i]) + a[i];\n    }\n}\ncomponent main = Main();",
           "audit": {
             "compiledOk": true,
-            "compileMs": 338,
+            "compileMs": 309,
             "mConstraints": 7,
             "nWires": 20,
             "nPubOut": 6,
@@ -1195,9 +1297,12 @@
             "unconstrainedArrowAuditPassed": true,
             "crossVectorSwapAttackRejected": true,
             "inputOutputGraphConnected": true,
+            "jacobianOutputUniquenessPassed": true,
+            "jacobianFreeOutputDof": 0,
+            "jacobianTangentForgeryFound": false,
             "canonicalAstHash": "580953609e34c75e5e7694f2a2bf589616dc4402dd48881a10bbb37cdbafae19",
             "r1csTopologyHash": "1bde6dfb27d21ccd30d427725eec499c390a5fe80693ba57aff36dc471165535",
-            "witnessAvgMs": 0.177
+            "witnessAvgMs": 0.142
           }
         }
       ],
@@ -1211,9 +1316,9 @@
           "minerConstraints": 7,
           "reductionPct": 72,
           "duplicateGroupSize": 3,
-          "rawScore": 0.071815,
-          "normalizedWeight": 0.321501,
-          "u16Weight": 21070,
+          "rawScore": 0.071937,
+          "normalizedWeight": 0.327204,
+          "u16Weight": 21443,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -1225,9 +1330,9 @@
           "minerConstraints": 7,
           "reductionPct": 72,
           "duplicateGroupSize": 3,
-          "rawScore": 0.078848,
-          "normalizedWeight": 0.352986,
-          "u16Weight": 23133,
+          "rawScore": 0.077015,
+          "normalizedWeight": 0.350301,
+          "u16Weight": 22957,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         },
         {
@@ -1253,9 +1358,9 @@
           "minerConstraints": 7,
           "reductionPct": 72,
           "duplicateGroupSize": 3,
-          "rawScore": 0.072711,
-          "normalizedWeight": 0.325512,
-          "u16Weight": 21332,
+          "rawScore": 0.070902,
+          "normalizedWeight": 0.322496,
+          "u16Weight": 21135,
           "verdict": "PENALIZED_SYBIL_CLUSTER (1/3^2)"
         }
       ]

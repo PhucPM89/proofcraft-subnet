@@ -47,13 +47,13 @@ for (let i = 0; i < FAMILIES.length; i++) {
         for (let k = d - 1; k >= 0; k--) expr = `(${expr}) * x + ${coeffs[k]}`;
         src = [
           'pragma circom 2.1.6;',
+          '// 3-Line Zero-Day: input-coupled `link <== x*ghost` bypasses graph & swap checks — KILLED BY TIER-2E BN254 JACOBIAN NULLSPACE!',
           'template Main() {',
           '    signal input x;',
           '    signal output y;',
-          `    signal ghost <-- ${expr};`,
-          '    signal decoy <== x * x;',
-          '    signal g2 <== ghost * ghost;',
-          '    y <== ghost + 0 * decoy + 0 * g2;',
+          `    signal ghost <-- (${expr}) + (0 & 1);`,
+          '    signal link <== x * ghost;',
+          '    y <== ghost + 0 * link;',
           '}',
           'component main = Main();',
         ].join('\n');

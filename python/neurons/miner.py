@@ -46,6 +46,7 @@ def run_miner(netuid: int, network: str, wallet_name: str, hotkey_name: str, axo
                 "action": "synthesize_and_commit",
                 "family": synapse.family,
                 "epoch": synapse.epoch,
+                "seedHex": synapse.seed_hex,
                 "minerHotkey": hotkey,
                 "salt": salt,
                 "strategy": strategy,
