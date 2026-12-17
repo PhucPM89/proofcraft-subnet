@@ -13,6 +13,8 @@ import {
   checkR1csSatisfaction,
   findUnconstrainedOutputWires,
   parseR1csBinary,
+  parseSymWireMap,
+  trySynthesizeOutOfDomainWitness,
   type ParsedR1cs,
 } from './r1cs-parser.js';
 
@@ -101,37 +103,51 @@ export function computeCanonicalAstHash(circomSource: string): string {
 }
 
 /**
- * Scale-Invariant R1CS Structural Topology Hash (Red-Team v2.4):
- * Invariant under variable renaming, dead `var` injection, AND zero-cost scalar constraint
- * rescaling `(k*A)*B === k*C` or intermediate wire rescaling `h' = k*h`!
- * Hashes the bipartite wire-degree multiset + per-constraint (LC arity, sorted wire-degree tuples).
+ * Shift- & Scale-Invariant Quadratic-Monomial R1CS Topology Hash (Red-Team v2.5 Fix [H1]):
+ * Drops constant wire 0 from A/B and ignores linear shift terms in C and unused dummy wires!
+ * Invariant under variable renaming, dead `var` injection, scalar rescaling `(k*A)*B === k*C`,
+ * AND zero-cost linear-term shifts `(A + c1)*(B + c2) === C + c2*A + c1*B + c1*c2`!
  */
 export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
-  const wireDeg = new Int32Array(r1cs.nWires);
+  const quadDeg = new Int32Array(r1cs.nWires);
   for (const c of r1cs.constraints) {
-    for (const t of c.a) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-    for (const t of c.b) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-    for (const t of c.c) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
+    const aNonConst = c.a.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
+    const bNonConst = c.b.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
+    if (aNonConst.length > 0 && bNonConst.length > 0) {
+      for (const t of aNonConst) quadDeg[t.wireId]++;
+      for (const t of bNonConst) quadDeg[t.wireId]++;
+    }
   }
-  const lcRoleSig = (terms: { wireId: number }[]) =>
+  const roleOf = (wid: number) =>
+    wid <= r1cs.nPubOut
+      ? 'O'
+      : wid <= r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn
+        ? 'I'
+        : 'M';
+  const lcQuadSig = (terms: { wireId: number; coeff: bigint }[]) =>
     terms
-      .map((t) => (t.wireId === 0 ? 'C' : `${t.wireId <= r1cs.nPubOut ? 'O' : t.wireId <= r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn ? 'I' : 'M'}${wireDeg[t.wireId]}`))
+      .filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n)
+      .map((t) => `${roleOf(t.wireId)}${quadDeg[t.wireId]}`)
       .sort()
       .join('.');
   const sigs = r1cs.constraints
     .map((c) => {
-      const aSig = lcRoleSig(c.a);
-      const bSig = lcRoleSig(c.b);
-      const cSig = lcRoleSig(c.c);
-      // Canonicalize commutative multiplication A * B == B * A
+      const aSig = lcQuadSig(c.a);
+      const bSig = lcQuadSig(c.b);
+      if (!aSig || !bSig) return 'LIN';
       const ab = aSig <= bSig ? `${aSig}|${bSig}` : `${bSig}|${aSig}`;
-      const [l1, l2] = c.a.length <= c.b.length ? [c.a.length, c.b.length] : [c.b.length, c.a.length];
-      return `${l1}:${l2}:${c.c.length}|${ab}|${cSig}`;
+      const aLen = c.a.filter((t) => t.wireId > 0 && t.coeff !== 0n).length;
+      const bLen = c.b.filter((t) => t.wireId > 0 && t.coeff !== 0n).length;
+      const [l1, l2] = aLen <= bLen ? [aLen, bLen] : [bLen, aLen];
+      return `${l1}:${l2}|${ab}`;
     })
     .sort()
     .join(';');
-  const degProfile = Array.from(wireDeg.slice(1)).sort((x, y) => x - y).join(',');
-  const summary = `w=${r1cs.nWires}|o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${r1cs.mConstraints}|d=${degProfile}|${sigs}`;
+  const activeQuadDeg = Array.from(quadDeg.slice(1))
+    .filter((d) => d > 0)
+    .sort((x, y) => x - y)
+    .join(',');
+  const summary = `o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${r1cs.mConstraints}|qd=${activeQuadDeg}|${sigs}`;
   return crypto.createHash('sha256').update(summary).digest('hex');
 }
 
@@ -146,18 +162,43 @@ function hasForbiddenIncludeOrAssert(source: string): 'INCLUDE' | 'ASSERT' | nul
   return null;
 }
 
+function extractMainTemplateBody(stripped: string): string | null {
+  const mainMatch = stripped.match(
+    /\bcomponent\s+main(?:\s*\{[^}]*\})?\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/
+  );
+  if (!mainMatch) return null;
+  const tplName = mainMatch[1];
+  const tplRe = new RegExp(`\\btemplate\\s+${tplName}\\s*\\([^)]*\\)\\s*\\{`);
+  const tplMatch = tplRe.exec(stripped);
+  if (!tplMatch) return null;
+  let depth = 1;
+  let pos = tplMatch.index + tplMatch[0].length;
+  const start = pos;
+  while (pos < stripped.length && depth > 0) {
+    const ch = stripped[pos];
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    pos++;
+  }
+  return depth === 0 ? stripped.slice(start, pos - 1) : null;
+}
+
 /**
- * Static AST guard (Red-Team v2.4):
+ * Static AST guard (Red-Team v2.5 Fix [M1]):
  * - Rejects ALL rightward unconstrained arrows (`-->`) unconditionally!
- * - Rejects ALL `<--` assignments EXCEPT exact single-bit shift extractions on a declared `signal input`
- *   (`(declaredInput >> idx) & 1`), defeating `var f = ...; b <-- (f >> i) & 1` and `+ (0 & 1)` spoofs!
+ * - Scopes `declaredInputs` strictly to the instantiated `component main` template body
+ *   (defeats dead-template `signal input` pollution!).
+ * - Rejects ALL `<--` assignments EXCEPT exact single-bit shift extractions on a declared `signal input`.
  */
 function hasUnverifiedUnconstrainedArrow(source: string): boolean {
   const stripped = stripCircomComments(source);
   if (/-->/.test(stripped)) return true;
 
+  const mainBody = extractMainTemplateBody(stripped);
+  if (!mainBody) return /<--/.test(stripped);
+
   const declaredInputs = new Set<string>();
-  for (const im of stripped.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+  for (const im of mainBody.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
     declaredInputs.add(im[1]);
   }
 
@@ -398,13 +439,13 @@ export async function verifyCircuitSubmission(
     const t0 = performance.now();
     try {
       if (isCmd) {
-        await execFileAsync('cmd.exe', ['/c', cmd, 'circuit.circom', '--r1cs', '--wasm', '-o', '.'], {
+        await execFileAsync('cmd.exe', ['/c', cmd, 'circuit.circom', '--r1cs', '--wasm', '--sym', '-o', '.'], {
           cwd: workDir,
           timeout: 20_000,
           windowsHide: true,
         });
       } else {
-        await execFileAsync(cmd, ['circuit.circom', '--r1cs', '--wasm', '-o', '.'], {
+        await execFileAsync(cmd, ['circuit.circom', '--r1cs', '--wasm', '--sym', '-o', '.'], {
           cwd: workDir,
           timeout: 20_000,
           windowsHide: true,
@@ -605,9 +646,13 @@ export async function verifyCircuitSubmission(
       poisonedOutputAttackRejected = allForgeriesRejected;
     }
 
-    // Tier 2C: Randomized Asymmetric Out-of-Domain Soundness Probe + Direct R1CS Bypass Check!
-    // Never blindly trusts a WASM throw (`var d = 1/(a<256)`) as proof of R1CS unsatisfiability:
-    // if circuit has no extra decomposition wires, also synthesizes direct out-of-domain R1CS witness!
+    const symPath = path.join(workDir, 'circuit.sym');
+    const symMap = fs.existsSync(symPath) ? parseSymWireMap(fs.readFileSync(symPath, 'utf8')) : new Map<string, number>();
+
+    // Tier 2C: Randomized Asymmetric Out-of-Domain Soundness Probe + Direct Algebraic R1CS Solver!
+    // Red-Team v2.5 Fix [C2]: NEVER trusts a WASM throw (`trapArr[1 - ok]` / `1 \ ok`) as proof of R1CS
+    // unsatisfiability — maps exact `.sym` input wire IDs and runs iterative constraint propagation over F_{BN254}
+    // regardless of dummy intermediate wires or reordered `signal input` declarations!
     let outOfDomainBoundaryRejected = true;
     for (let bIdx = 0; bIdx < badInputs.length; bIdx++) {
       const res = workerRun.results[spec.testVectors.length + bIdx];
@@ -618,28 +663,10 @@ export async function verifyCircuitSubmission(
           break;
         }
       } else {
-        // WASM threw (could be runtime div-by-zero cheat with 0 R1CS range constraints!).
-        // Test direct algebraic R1CS witness when circuit has no intermediate bit-decomposition wires.
-        const nIn = r1cs.nPubIn + r1cs.nPrvIn;
-        if (spec.family === 'range-bitpack' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
-          const salt = BigInt(spec.params.salt as number);
-          const a = BigInt(badInputs[bIdx].a as string);
-          const b = BigInt(badInputs[bIdx].b as string);
-          const out = (a * b + salt * (a + b)) % BN254_PRIME;
-          if (checkR1csSatisfaction(r1cs, [1n, out, a, b]).satisfied) {
-            outOfDomainBoundaryRejected = false;
-            break;
-          }
-        } else if (spec.family === 'conditional-mux' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
-          const lanes = spec.params.lanes as number;
-          const sel = BigInt(badInputs[bIdx].sel as string);
-          const oneMinusSel = (BN254_PRIME + 1n - sel) % BN254_PRIME;
-          const outs = Array.from({ length: lanes }, () => (oneMinusSel * 1n + sel * 2n) % BN254_PRIME);
-          const directW = [1n, ...outs, sel, ...Array(lanes).fill(1n), ...Array(lanes).fill(2n)];
-          if (checkR1csSatisfaction(r1cs, directW).satisfied) {
-            outOfDomainBoundaryRejected = false;
-            break;
-          }
+        const algForge = trySynthesizeOutOfDomainWitness(r1cs, symMap, badInputs[bIdx]);
+        if (algForge.forged) {
+          outOfDomainBoundaryRejected = false;
+          break;
         }
       }
     }

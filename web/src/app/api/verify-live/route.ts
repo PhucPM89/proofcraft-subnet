@@ -14,9 +14,23 @@ const ALLOWED_FAMILIES = new Set<CircuitFamily>([
 ]);
 
 let inFlightVerifications = 0;
-const MAX_CONCURRENT_VERIFICATIONS = 3;
+const MAX_CONCURRENT_VERIFICATIONS = 4;
+const ipLastHit = new Map<string, number>();
+const IP_COOLDOWN_MS = 1500;
 
 export async function POST(request: Request) {
+  const clientIp = (request.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
+  const now = Date.now();
+  const prevHit = ipLastHit.get(clientIp) || 0;
+  if (now - prevHit < IP_COOLDOWN_MS) {
+    return NextResponse.json(
+      { liveCompiled: false, error: 'Per-IP rate limit: please wait 1.5s between live compilations' },
+      { status: 429 }
+    );
+  }
+  if (ipLastHit.size > 500) ipLastHit.clear();
+  ipLastHit.set(clientIp, now);
+
   if (inFlightVerifications >= MAX_CONCURRENT_VERIFICATIONS) {
     return NextResponse.json(
       { liveCompiled: false, error: 'Live Circom2 verifier busy — retry in 2 seconds' },
@@ -25,11 +39,12 @@ export async function POST(request: Request) {
   }
   inFlightVerifications++;
   try {
-    const body = (await request.json()) as {
-      family?: string;
-      epoch?: number;
-      circomSource?: string;
-    };
+    let body: { family?: string; epoch?: number; circomSource?: string };
+    try {
+      body = (await request.json()) as { family?: string; epoch?: number; circomSource?: string };
+    } catch {
+      return NextResponse.json({ liveCompiled: false, error: 'Malformed JSON body' }, { status: 400 });
+    }
 
     const family = body.family as CircuitFamily;
     if (!ALLOWED_FAMILIES.has(family)) {

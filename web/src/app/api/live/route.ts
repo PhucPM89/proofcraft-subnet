@@ -12,6 +12,7 @@ async function rpc(method: string, params: unknown[]) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
   });
   const json = (await res.json()) as { result?: string; error?: { message: string } };
   if (json.error) throw new Error(json.error.message);

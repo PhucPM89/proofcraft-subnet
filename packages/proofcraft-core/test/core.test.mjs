@@ -695,3 +695,111 @@ test('22. v2.4 Red-Team Kill: Zero-Cost Scalar Constraint Rescaling (k*A)*B === 
   assert.equal(scores[0].duplicateGroupSize, 2);
   assert.equal(scores[1].duplicateGroupSize, 2);
 });
+
+test('23. v2.5 Round-3 Kill [C1]: range-bitpack dropping ALL 16 bit-boolean constraints is SLASHED by Full-Rank Jacobian (freeIntDof > 0)', async () => {
+  const spec = generateChallenge('range-bitpack', 230);
+  const salt = spec.params.salt;
+  const droppedBitChecks = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    signal ba[8]; signal bb[8];',
+    '    var lcA = 0; var lcB = 0;',
+    '    for (var i = 0; i < 8; i++) {',
+    '        ba[i] <-- (a >> i) & 1; lcA += ba[i] * (1 << i);',
+    '        bb[i] <-- (b >> i) & 1; lcB += bb[i] * (1 << i);',
+    '    }',
+    '    lcA === a; lcB === b;',
+    '    signal ab <== a * b;',
+    `    out <== ab + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, droppedBitChecks);
+  assert.equal(audit.soundnessPassed, false, 'Missing bit-boolean constraints MUST be slashed!');
+  assert.equal(audit.jacobianOutputUniquenessPassed, false, 'Full-rank Jacobian MUST catch free intermediate bit wire DOFs!');
+  assert.ok(audit.jacobianFreeOutputDof >= 14, `Expected >=14 free intermediate DOFs, got ${audit.jacobianFreeOutputDof}`);
+});
+
+test('24. v2.5 Round-3 Kill [C2-A]: range-bitpack 0-constraint WASM array-trap + dummy wire is SLASHED by Direct Algebraic R1CS Solver', async () => {
+  const spec = generateChallenge('range-bitpack', 240);
+  const salt = spec.params.salt;
+  const wasmTrapBypass = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    var ok = ((a >> 8) == 0) * ((b >> 8) == 0);',
+    '    var trapArr[1] = [0];',
+    '    var trap = trapArr[1 - ok];',
+    '    signal pad <== a * a;',
+    `    out <== a * b + ${salt} * (a + b) + 0 * pad;`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, wasmTrapBypass);
+  assert.equal(audit.soundnessPassed, false, 'WASM trap + dummy wire range bypass MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Direct algebraic R1CS solver MUST forge an out-of-domain witness!');
+});
+
+test('25. v2.5 Round-3 Kill [C2-B]: conditional-mux reordered signal inputs + WASM trap (6 R1CS) is SLASHED via .sym Exact Wire Mapping', async () => {
+  const spec = generateChallenge('conditional-mux', 250);
+  const lanes = spec.params.lanes;
+  const reorderedTrap = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    `    signal input a[${lanes}];`,
+    `    signal input b[${lanes}];`,
+    '    signal input sel;',
+    `    signal output out[${lanes}];`,
+    '    var ok = (sel == 0) + (sel == 1);',
+    '    var trapArr[1] = [0];',
+    '    var trap = trapArr[1 - ok];',
+    `    for (var i = 0; i < ${lanes}; i++) { out[i] <== sel * (b[i] - a[i]) + a[i]; }`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, reorderedTrap);
+  assert.equal(audit.soundnessPassed, false, 'Reordered input WASM-trap mux bypass MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, '.sym-mapped R1CS propagation MUST forge sel=2 witness!');
+});
+
+test('26. v2.5 Round-3 Kill [H1]: Zero-cost linear-term shifts (A+1)*(B-2) produce IDENTICAL shift-invariant quadratic R1CS topology hash', async () => {
+  const spec = generateChallenge('conditional-mux', 260);
+  const honestSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const shiftedSrc = honestSrc.replace(
+    'sel * (sel - 1) === 0;',
+    '(sel + 1) * (sel - 2) === -2;'
+  );
+  const a1 = await verifyCircuitSubmission(spec, honestSrc);
+  const a2 = await verifyCircuitSubmission(spec, shiftedSrc);
+  assert.equal(a1.soundnessPassed, true);
+  assert.equal(a2.soundnessPassed, true);
+  assert.equal(a1.r1csTopologyHash, a2.r1csTopologyHash, 'Quadratic-monomial topology hash MUST defeat linear-shift Sybils!');
+});
+
+test('27. v2.5 Round-3 Kill [M1]: Dead-template signal input pollution cannot smuggle <-- arbitrary var expression', async () => {
+  const spec = generateChallenge('horner-poly', 270);
+  const deadTplCheat = [
+    'pragma circom 2.1.6;',
+    'template Fake() { signal input v; }',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    var v = x * x + 5;',
+    '    signal b <-- (v >> 0) & 1;',
+    '    b * (b - 1) === 0;',
+    '    y <== x * x + b;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const audit = await verifyCircuitSubmission(spec, deadTplCheat);
+  assert.equal(audit.unconstrainedArrowAuditPassed, false, 'Dead-template signal input MUST NOT whitelist main template <--!');
+  assert.equal(audit.soundnessPassed, false);
+});

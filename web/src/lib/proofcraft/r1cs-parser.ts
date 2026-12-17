@@ -115,8 +115,14 @@ export function parseR1csBinary(raw: Uint8Array, limits: ParseR1csLimits = {}): 
   if (fieldBytes !== 32 || hPos + fieldBytes + 28 > headerSec.offset + headerSec.size) {
     throw new Error(`Unsupported R1CS fieldBytes: ${fieldBytes}`);
   }
+const BN254_FIELD_PRIME =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+
   const prime = readBigIntLE(raw, hPos, fieldBytes);
   hPos += fieldBytes;
+  if (prime !== BN254_FIELD_PRIME) {
+    throw new Error(`Unsupported R1CS prime field (expected BN254): ${prime.toString()}`);
+  }
   const nWires = readU32LE(raw, hPos); hPos += 4;
   const nPubOut = readU32LE(raw, hPos); hPos += 4;
   const nPubIn = readU32LE(raw, hPos); hPos += 4;
@@ -129,10 +135,18 @@ export function parseR1csBinary(raw: Uint8Array, limits: ParseR1csLimits = {}): 
       `R1CS_COMPLEXITY_LIMIT_EXCEEDED (${mConstraints} constraints / ${nWires} wires > ${maxConstraints}/${maxWires})`
     );
   }
+  if (nPubOut > maxWires || nPubIn > maxWires || nPrvIn > maxWires) {
+    throw new Error(
+      `R1CS_MALFORMED_HEADER (io counts ${nPubOut}/${nPubIn}/${nPrvIn} > maxWires=${maxWires})`
+    );
+  }
 
   // Section 2: Constraints
   const constraints: R1csConstraint[] = [];
   const conSec = sections.get(2);
+  if (mConstraints > 0 && !conSec) {
+    throw new Error('R1CS missing constraint section (2) despite mConstraints > 0');
+  }
   if (conSec && mConstraints > 0) {
     let cPos = conSec.offset;
     const cEnd = conSec.offset + conSec.size;
@@ -177,30 +191,46 @@ export function parseR1csBinary(raw: Uint8Array, limits: ParseR1csLimits = {}): 
 /**
  * Parses a standard iden3 binary `.wtns` witness file (version 2).
  */
-export function parseWitnessBinary(raw: Uint8Array): ParsedWitness {
+export function parseWitnessBinary(raw: Uint8Array, maxWires = 4096): ParsedWitness {
+  if (raw.length < 12 || raw.length > 2_000_000) {
+    throw new Error(`WTNS invalid file size: ${raw.length}`);
+  }
   const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
   if (magic !== 'wtns') {
     throw new Error(`Invalid WTNS magic header: ${magic}`);
   }
   const nSections = readU32LE(raw, 8);
+  if (nSections === 0 || nSections > 16) {
+    throw new Error(`Invalid WTNS section count: ${nSections}`);
+  }
   let pos = 12;
   const sections = new Map<number, { offset: number; size: number }>();
   for (let i = 0; i < nSections; i++) {
+    if (pos + 12 > raw.length) throw new Error('Truncated WTNS section header');
     const sType = readU32LE(raw, pos);
     const sSize = Number(readU64LE(raw, pos + 4));
     pos += 12;
+    if (!Number.isSafeInteger(sSize) || sSize < 0 || pos + sSize > raw.length) {
+      throw new Error(`Invalid WTNS section ${sType} bounds`);
+    }
     sections.set(sType, { offset: pos, size: sSize });
     pos += sSize;
   }
 
   const hSec = sections.get(1);
   const wSec = sections.get(2);
-  if (!hSec || !wSec) throw new Error('WTNS missing section 1 or 2');
+  if (!hSec || !wSec || hSec.size < 40) throw new Error('WTNS missing or truncated section 1 or 2');
 
   let hPos = hSec.offset;
   const fieldBytes = readU32LE(raw, hPos); hPos += 4;
+  if (fieldBytes !== 32 || hPos + fieldBytes + 4 > hSec.offset + hSec.size) {
+    throw new Error(`Unsupported WTNS fieldBytes: ${fieldBytes}`);
+  }
   const prime = readBigIntLE(raw, hPos, fieldBytes); hPos += fieldBytes;
   const nWitness = readU32LE(raw, hPos);
+  if (nWitness > maxWires || nWitness * fieldBytes > wSec.size) {
+    throw new Error(`WTNS witness count out of bounds: ${nWitness}`);
+  }
 
   const values: bigint[] = [];
   let wPos = wSec.offset;
@@ -424,12 +454,18 @@ export function checkJacobianOutputUniqueness(
   for (let c = outColStart; c < nCols; c++) {
     if (!pivotColToRow.has(c)) freeOutCols.push(c);
   }
+  const freeIntCols: number[] = [];
+  for (let c = 0; c < outColStart; c++) {
+    if (!pivotColToRow.has(c)) freeIntCols.push(c);
+  }
+  const allFreeCols = [...freeOutCols, ...freeIntCols];
 
-  // If an output column is free, explicitly synthesize the nullspace tangent vector delta
-  // and verify if `w + delta` directly satisfies the full nonlinear R1CS!
+  // Red-Team v2.5 Fix [C1]: If ANY non-input wire (output OR intermediate bit-decomposition wire!)
+  // has a free degree of freedom in ker(J_non_in(w)), synthesize the nullspace tangent vector delta
+  // and verify if `w + delta` satisfies the full nonlinear R1CS!
   let tangentForgerySatisfiedR1cs = false;
-  if (freeOutCols.length > 0) {
-    const freeCol = freeOutCols[0];
+  if (allFreeCols.length > 0) {
+    const freeCol = allFreeCols[0];
     const deltaCols = new Array<bigint>(nCols).fill(0n);
     deltaCols[freeCol] = 1n;
     for (const pCol of pivotCols) {
@@ -450,11 +486,153 @@ export function checkJacobianOutputUniqueness(
   }
 
   return {
-    outputLocallyUnique: freeOutCols.length === 0,
-    freeOutputDof: freeOutCols.length,
+    outputLocallyUnique: allFreeCols.length === 0,
+    freeOutputDof: allFreeCols.length,
     tangentForgerySatisfiedR1cs,
     jacobianRows: mat.length,
     jacobianCols: nCols,
     jacobianRank: pivotCols.length,
   };
+}
+
+/**
+ * Red-Team v2.5 Fix [C2]: Parses Circom's `.sym` symbol table (`labelId,witnessId,compId,signalName`)
+ * into an exact map from signal name (e.g. `main.sel`, `main.a[0]`) to R1CS wire index.
+ */
+export function parseSymWireMap(symText: string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const rawLine of symText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(',');
+    if (parts.length < 4) continue;
+    const wireId = Number.parseInt(parts[1], 10);
+    const sigName = parts[3].trim();
+    if (Number.isInteger(wireId) && wireId >= 0 && sigName) {
+      map.set(sigName, wireId);
+    }
+  }
+  return map;
+}
+
+/**
+ * Red-Team v2.5 Fix [C2]: Direct Algebraic R1CS Witness Solver via Iterative Constraint Propagation.
+ * Given an out-of-domain input assignment mapped by `.sym` (immune to reordered `signal input` declarations
+ * and dummy intermediate wires!), solves all uniquely-determined non-input wires over F_{BN254}
+ * WITHOUT trusting the miner's untrusted WASM witness generator (defeats `trapArr[1 - ok]` / `1 \ ok` traps!).
+ */
+export function trySynthesizeOutOfDomainWitness(
+  r1cs: ParsedR1cs,
+  symMap: Map<string, number>,
+  badInput: Record<string, string | string[]>
+): { forged: boolean; witness?: bigint[] } {
+  const p = r1cs.prime;
+  const w = new Array<bigint>(r1cs.nWires).fill(0n);
+  const known = new Uint8Array(r1cs.nWires);
+  w[0] = 1n;
+  known[0] = 1;
+
+  for (const [key, val] of Object.entries(badInput)) {
+    if (Array.isArray(val)) {
+      for (let i = 0; i < val.length; i++) {
+        const wid = symMap.get(`main.${key}[${i}]`);
+        if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
+          w[wid] = modNorm(BigInt(val[i]), p);
+          known[wid] = 1;
+        }
+      }
+    } else {
+      const wid = symMap.get(`main.${key}`);
+      if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
+        w[wid] = modNorm(BigInt(val), p);
+        known[wid] = 1;
+      }
+    }
+  }
+
+  const analyzeLC = (terms: R1csTerm[]) => {
+    let knownSum = 0n;
+    let unknownWire = -1;
+    let unknownCoeff = 0n;
+    let unknownCount = 0;
+    for (const t of terms) {
+      if (t.coeff === 0n) continue;
+      if (t.wireId < r1cs.nWires && known[t.wireId]) {
+        knownSum = modNorm(knownSum + t.coeff * w[t.wireId], p);
+      } else if (t.wireId < r1cs.nWires) {
+        if (t.wireId === unknownWire) {
+          unknownCoeff = modNorm(unknownCoeff + t.coeff, p);
+        } else {
+          unknownCount++;
+          unknownWire = t.wireId;
+          unknownCoeff = modNorm(t.coeff, p);
+        }
+      }
+    }
+    if (unknownCount === 1 && unknownCoeff === 0n) unknownCount = 0;
+    return { knownSum, unknownWire, unknownCoeff, unknownCount };
+  };
+
+  for (let pass = 0; pass < r1cs.nWires + 4; pass++) {
+    let progress = false;
+    for (const con of r1cs.constraints) {
+      const la = analyzeLC(con.a);
+      const lb = analyzeLC(con.b);
+      const lc = analyzeLC(con.c);
+
+      if (la.unknownCount === 0 && lb.unknownCount === 0 && lc.unknownCount === 1) {
+        // (A·w)*(B·w) = lc.knownSum + lc.unknownCoeff * w[u]
+        const target = modNorm(la.knownSum * lb.knownSum - lc.knownSum, p);
+        w[lc.unknownWire] = (target * modInv(lc.unknownCoeff, p)) % p;
+        known[lc.unknownWire] = 1;
+        progress = true;
+      } else if (la.unknownCount === 1 && lb.unknownCount === 0 && lc.unknownCount === 0 && lb.knownSum !== 0n) {
+        // (la.knownSum + la.unknownCoeff * w[u]) * lb.knownSum = lc.knownSum
+        const aVal = (lc.knownSum * modInv(lb.knownSum, p)) % p;
+        const rhs = modNorm(aVal - la.knownSum, p);
+        w[la.unknownWire] = (rhs * modInv(la.unknownCoeff, p)) % p;
+        known[la.unknownWire] = 1;
+        progress = true;
+      } else if (lb.unknownCount === 1 && la.unknownCount === 0 && lc.unknownCount === 0 && la.knownSum !== 0n) {
+        const bVal = (lc.knownSum * modInv(la.knownSum, p)) % p;
+        const rhs = modNorm(bVal - lb.knownSum, p);
+        w[lb.unknownWire] = (rhs * modInv(lb.unknownCoeff, p)) % p;
+        known[lb.unknownWire] = 1;
+        progress = true;
+      } else if (
+        la.unknownCount === 1 &&
+        lb.unknownCount === 0 &&
+        lc.unknownCount === 1 &&
+        la.unknownWire === lc.unknownWire
+      ) {
+        // (la.knownSum + ca*u)*B = lc.knownSum + cc*u => (ca*B - cc)*u = lc.knownSum - la.knownSum*B
+        const coeff = modNorm(la.unknownCoeff * lb.knownSum - lc.unknownCoeff, p);
+        if (coeff !== 0n) {
+          const rhs = modNorm(lc.knownSum - la.knownSum * lb.knownSum, p);
+          w[la.unknownWire] = (rhs * modInv(coeff, p)) % p;
+          known[la.unknownWire] = 1;
+          progress = true;
+        }
+      } else if (
+        lb.unknownCount === 1 &&
+        la.unknownCount === 0 &&
+        lc.unknownCount === 1 &&
+        lb.unknownWire === lc.unknownWire
+      ) {
+        const coeff = modNorm(lb.unknownCoeff * la.knownSum - lc.unknownCoeff, p);
+        if (coeff !== 0n) {
+          const rhs = modNorm(lc.knownSum - lb.knownSum * la.knownSum, p);
+          w[lb.unknownWire] = (rhs * modInv(coeff, p)) % p;
+          known[lb.unknownWire] = 1;
+          progress = true;
+        }
+      }
+    }
+    if (!progress) break;
+  }
+
+  if (checkR1csSatisfaction(r1cs, w).satisfied) {
+    return { forged: true, witness: w };
+  }
+  return { forged: false };
 }

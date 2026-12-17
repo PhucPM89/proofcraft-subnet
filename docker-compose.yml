@@ -3,7 +3,7 @@ services:
     build: .
     command: >
       python python/neurons/validator.py
-      --netuid ${PROOFCRAFT_NETUID:-735}
+      --netuid ${PROOFCRAFT_NETUID:-734}
       --subtensor.network test
       --wallet.name ${BT_WALLET_NAME:-proofcraft_owner}
       --wallet.hotkey ${BT_VALIDATOR_HOTKEY:-validator}
@@ -15,7 +15,7 @@ services:
     build: .
     command: >
       python python/neurons/miner.py
-      --netuid ${PROOFCRAFT_NETUID:-735}
+      --netuid ${PROOFCRAFT_NETUID:-734}
       --subtensor.network test
       --wallet.name ${BT_WALLET_NAME:-proofcraft_owner}
       --wallet.hotkey ${BT_MINER_HOTKEY:-miner}

@@ -19,9 +19,24 @@ if (req.action === 'generate') {
       seedHex: spec.seedHex,
       baselineCircom: spec.baselineCircom,
       baselineConstraints: baseAudit.mConstraints,
+      baselineWires: baseAudit.nWires,
       baselineWitnessMs: baseAudit.witnessAvgMs,
     })
   );
+} else if (req.action === 'verify_one') {
+  if (typeof req.circomSource !== 'string' || !req.circomSource.trim() || req.circomSource.length > 16_000) {
+    throw new Error('INVALID_CIRCOM_SOURCE_SIZE');
+  }
+  const spec = generateChallenge(req.family, req.epoch, req.seedHex);
+  const audit = await verifyCircuitSubmission(spec, req.circomSource);
+  process.stdout.write(JSON.stringify({ challengeId: spec.challengeId, audit }));
+} else if (req.action === 'score_audits') {
+  const scores = scoreEpochSubmissions(
+    req.baselineConstraints,
+    req.baselineWires,
+    req.envelopes || []
+  );
+  process.stdout.write(JSON.stringify({ scores }));
 } else if (req.action === 'synthesize_and_commit') {
   const spec = generateChallenge(req.family, req.epoch, req.seedHex);
   const circomSource = synthesizeOptimizedCircuit(spec, req.strategy || 'honest-optimal');

@@ -323,7 +323,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.4</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.5</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -433,7 +433,7 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">30 / 30 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">35 / 35 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
               Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
@@ -950,7 +950,7 @@ export default function ProofCraftDashboard() {
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6">
               <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
-                Verified 30 / 30 Adversarial Test Suite (22 Core circom2 + 8 Solidity Chain 945)
+                Verified 35 / 35 Adversarial Test Suite (27 Core circom2 + 8 Solidity Chain 945)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {[
@@ -972,6 +972,8 @@ export default function ProofCraftDashboard() {
                   'v2.3 Fix #17–18: Pre-cap R1CS OOM DoS Guard + Duplicate Hotkey Rejection',
                   'v2.4 Red-Team #19–20: Zero-constraint assert(), rightward --> & comment-split include/**/ SLASHED',
                   'v2.4 Red-Team #21–22: Isolated Worker kills infinite WASM while() loop + Scale-Invariant Anti-Sybil defeats (k*A)*B===k*C',
+                  'v2.5 Round-3 #23–25: Full-Rank Jacobian kills dropped range-bitpack bit checks (freeIntDof > 0) + .sym Algebraic R1CS Solver kills WASM traps & reordered inputs',
+                  'v2.5 Round-3 #26–27: Shift-Invariant Quadratic R1CS Hash defeats (A+1)*(B-2) Sybils + Main-Template Scoped AST Guard kills dead-template input pollution',
                   'Solidity #1–8: EIP-712 spec-binding, 80/10/10 pull-payment, NetUID lock & 2-step owner',
                 ].map((item) => (
                   <div

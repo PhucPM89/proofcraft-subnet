@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import subprocess
+import threading
 import time
 from typing import Dict, Tuple
 
@@ -19,6 +20,8 @@ from proofcraft.protocol import ProofCraftCommitSynapse, ProofCraftRevealSynapse
 CORE_CLI = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "core-bridge.mjs")
 )
+MIN_REVEAL_DELAY_SECONDS = 10.0
+METAGRAPH_SYNC_COOLDOWN_SECONDS = 60.0
 
 
 def run_core_bridge(payload: dict) -> dict:
@@ -33,27 +36,43 @@ def run_core_bridge(payload: dict) -> dict:
     return json.loads(proc.stdout)
 
 
-def run_miner(netuid: int, network: str, wallet_name: str, hotkey_name: str, axon_port: int, strategy: str):
+def run_miner(
+    netuid: int,
+    network: str,
+    wallet_name: str,
+    hotkey_name: str,
+    axon_port: int,
+    strategy: str,
+    min_validator_stake: float = 100.0,
+):
     wallet = bt.wallet(name=wallet_name, hotkey=hotkey_name)
     subtensor = bt.subtensor(network=network)
     metagraph = subtensor.metagraph(netuid=netuid)
     hotkey = wallet.hotkey.ss58_address
-    # Red-Team v2.4: Key reveals strictly by (validator_hotkey, challenge_id) with bounded LRU cap (256)
-    pending_reveals: Dict[Tuple[str, str], Tuple[str, str]] = {}
+    # Red-Team v2.5 Fix [H2]: Thread-safe lock + commit timestamp enforcing MIN_REVEAL_DELAY_SECONDS
+    # so rival miners cannot steal circuits inside Phase-A!
+    state_lock = threading.Lock()
+    pending_reveals: Dict[Tuple[str, str], Tuple[str, str, float]] = {}
+    last_sync_ts = [time.monotonic()]
     MAX_PENDING_REVEALS = 256
 
     def is_authorized_validator(caller_hotkey: str) -> Tuple[bool, str]:
         if not caller_hotkey:
             return True, "Missing dendrite hotkey"
-        if caller_hotkey not in metagraph.hotkeys:
-            metagraph.sync(subtensor=subtensor)
-        if caller_hotkey not in metagraph.hotkeys:
-            return True, f"Unregistered caller hotkey: {caller_hotkey}"
-        uid = metagraph.hotkeys.index(caller_hotkey)
-        has_permit = bool(metagraph.validator_permit[uid])
-        has_stake = float(metagraph.S[uid]) > 0.0
-        if not (has_permit or has_stake):
-            return True, f"Caller UID {uid} lacks validator permit/stake"
+        with state_lock:
+            if caller_hotkey not in metagraph.hotkeys:
+                now = time.monotonic()
+                if now - last_sync_ts[0] >= METAGRAPH_SYNC_COOLDOWN_SECONDS:
+                    metagraph.sync(subtensor=subtensor)
+                    last_sync_ts[0] = now
+            if caller_hotkey not in metagraph.hotkeys:
+                return True, f"Unregistered caller hotkey: {caller_hotkey}"
+            uid = metagraph.hotkeys.index(caller_hotkey)
+            has_permit = bool(metagraph.validator_permit[uid])
+            stake = float(metagraph.S[uid])
+        # Require explicit validator_permit (and minimum stake threshold) — blocks 1-rao rival miner theft!
+        if not has_permit or stake < min_validator_stake:
+            return True, f"Caller UID {uid} lacks validator_permit or min stake ({stake} < {min_validator_stake})"
         return False, "Authorized validator"
 
     def blacklist_commit(synapse: ProofCraftCommitSynapse) -> Tuple[bool, str]:
@@ -64,37 +83,51 @@ def run_miner(netuid: int, network: str, wallet_name: str, hotkey_name: str, axo
         blocked, reason = is_authorized_validator(caller)
         if blocked:
             return True, reason
-        if (caller, synapse.challenge_id) not in pending_reveals:
+        with state_lock:
+            item = pending_reveals.get((caller, synapse.challenge_id))
+        if item is None:
             return True, "No commit recorded for this validator hotkey and challenge_id"
+        if time.monotonic() - item[2] < MIN_REVEAL_DELAY_SECONDS:
+            return True, f"Phase-B reveal requested too early (< {MIN_REVEAL_DELAY_SECONDS}s commit-reveal window)"
         return False, "Authorized Phase-B reveal"
 
     def handle_commit(synapse: ProofCraftCommitSynapse) -> ProofCraftCommitSynapse:
         caller = getattr(synapse.dendrite, "hotkey", "") or "unknown"
         salt = secrets.token_hex(16)
-        res = run_core_bridge(
-            {
-                "action": "synthesize_and_commit",
-                "family": synapse.family,
-                "epoch": synapse.epoch,
-                "seedHex": synapse.seed_hex,
-                "minerHotkey": hotkey,
-                "salt": salt,
-                "strategy": strategy,
-            }
-        )
-        if len(pending_reveals) >= MAX_PENDING_REVEALS:
-            oldest_key = next(iter(pending_reveals))
-            pending_reveals.pop(oldest_key, None)
-        pending_reveals[(caller, synapse.challenge_id)] = (res["circomSource"], salt)
+        try:
+            res = run_core_bridge(
+                {
+                    "action": "synthesize_and_commit",
+                    "family": synapse.family,
+                    "epoch": synapse.epoch,
+                    "seedHex": synapse.seed_hex,
+                    "minerHotkey": hotkey,
+                    "salt": salt,
+                    "strategy": strategy,
+                }
+            )
+        except Exception as err:
+            bt.logging.error(f"Miner commit bridge error for {synapse.challenge_id}: {err}")
+            return synapse
+        with state_lock:
+            if len(pending_reveals) >= MAX_PENDING_REVEALS:
+                oldest_key = next(iter(pending_reveals))
+                pending_reveals.pop(oldest_key, None)
+            pending_reveals[(caller, synapse.challenge_id)] = (res["circomSource"], salt, time.monotonic())
         synapse.commitment_hex = res["commitmentHex"]
         synapse.claimed_constraints = res["mConstraints"]
         return synapse
 
     def handle_reveal(synapse: ProofCraftRevealSynapse) -> ProofCraftRevealSynapse:
         caller = getattr(synapse.dendrite, "hotkey", "") or "unknown"
-        item = pending_reveals.pop((caller, synapse.challenge_id), None)
+        with state_lock:
+            item = pending_reveals.get((caller, synapse.challenge_id))
+            if item and time.monotonic() - item[2] >= MIN_REVEAL_DELAY_SECONDS:
+                pending_reveals.pop((caller, synapse.challenge_id), None)
+            else:
+                item = None
         if item:
-            synapse.optimized_circom, synapse.revealed_salt = item
+            synapse.optimized_circom, synapse.revealed_salt = item[0], item[1]
         return synapse
 
     axon = bt.axon(wallet=wallet, port=axon_port)

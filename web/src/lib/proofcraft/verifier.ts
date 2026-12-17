@@ -13,6 +13,8 @@ import {
   checkR1csSatisfaction,
   findUnconstrainedOutputWires,
   parseR1csBinary,
+  parseSymWireMap,
+  trySynthesizeOutOfDomainWitness,
   type ParsedR1cs,
 } from './r1cs-parser';
 
@@ -80,30 +82,45 @@ export function computeCanonicalAstHash(circomSource: string): string {
 }
 
 export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
-  const wireDeg = new Int32Array(r1cs.nWires);
+  const quadDeg = new Int32Array(r1cs.nWires);
   for (const c of r1cs.constraints) {
-    for (const t of c.a) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-    for (const t of c.b) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-    for (const t of c.c) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
+    const aNonConst = c.a.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
+    const bNonConst = c.b.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
+    if (aNonConst.length > 0 && bNonConst.length > 0) {
+      for (const t of aNonConst) quadDeg[t.wireId]++;
+      for (const t of bNonConst) quadDeg[t.wireId]++;
+    }
   }
-  const lcRoleSig = (terms: { wireId: number }[]) =>
+  const roleOf = (wid: number) =>
+    wid <= r1cs.nPubOut
+      ? 'O'
+      : wid <= r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn
+        ? 'I'
+        : 'M';
+  const lcQuadSig = (terms: { wireId: number; coeff: bigint }[]) =>
     terms
-      .map((t) => (t.wireId === 0 ? 'C' : `${t.wireId <= r1cs.nPubOut ? 'O' : t.wireId <= r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn ? 'I' : 'M'}${wireDeg[t.wireId]}`))
+      .filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n)
+      .map((t) => `${roleOf(t.wireId)}${quadDeg[t.wireId]}`)
       .sort()
       .join('.');
   const sigs = r1cs.constraints
     .map((c) => {
-      const aSig = lcRoleSig(c.a);
-      const bSig = lcRoleSig(c.b);
-      const cSig = lcRoleSig(c.c);
+      const aSig = lcQuadSig(c.a);
+      const bSig = lcQuadSig(c.b);
+      if (!aSig || !bSig) return 'LIN';
       const ab = aSig <= bSig ? `${aSig}|${bSig}` : `${bSig}|${aSig}`;
-      const [l1, l2] = c.a.length <= c.b.length ? [c.a.length, c.b.length] : [c.b.length, c.a.length];
-      return `${l1}:${l2}:${c.c.length}|${ab}|${cSig}`;
+      const aLen = c.a.filter((t) => t.wireId > 0 && t.coeff !== 0n).length;
+      const bLen = c.b.filter((t) => t.wireId > 0 && t.coeff !== 0n).length;
+      const [l1, l2] = aLen <= bLen ? [aLen, bLen] : [bLen, aLen];
+      return `${l1}:${l2}|${ab}`;
     })
     .sort()
     .join(';');
-  const degProfile = Array.from(wireDeg.slice(1)).sort((x, y) => x - y).join(',');
-  const summary = `w=${r1cs.nWires}|o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${r1cs.mConstraints}|d=${degProfile}|${sigs}`;
+  const activeQuadDeg = Array.from(quadDeg.slice(1))
+    .filter((d) => d > 0)
+    .sort((x, y) => x - y)
+    .join(',');
+  const summary = `o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${r1cs.mConstraints}|qd=${activeQuadDeg}|${sigs}`;
   return crypto.createHash('sha256').update(summary).digest('hex');
 }
 
@@ -118,11 +135,34 @@ function hasForbiddenIncludeOrAssert(source: string): 'INCLUDE' | 'ASSERT' | nul
   return null;
 }
 
+function extractMainTemplateBody(stripped: string): string | null {
+  const mainMatch = stripped.match(
+    /\bcomponent\s+main(?:\s*\{[^}]*\})?\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/
+  );
+  if (!mainMatch) return null;
+  const tplName = mainMatch[1];
+  const tplRe = new RegExp(`\\btemplate\\s+${tplName}\\s*\\([^)]*\\)\\s*\\{`);
+  const tplMatch = tplRe.exec(stripped);
+  if (!tplMatch) return null;
+  let depth = 1;
+  let pos = tplMatch.index + tplMatch[0].length;
+  const start = pos;
+  while (pos < stripped.length && depth > 0) {
+    const ch = stripped[pos];
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    pos++;
+  }
+  return depth === 0 ? stripped.slice(start, pos - 1) : null;
+}
+
 function hasUnverifiedUnconstrainedArrow(source: string): boolean {
   const stripped = stripCircomComments(source);
   if (/-->/.test(stripped)) return true;
+  const mainBody = extractMainTemplateBody(stripped);
+  if (!mainBody) return /<--/.test(stripped);
   const declaredInputs = new Set<string>();
-  for (const im of stripped.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+  for (const im of mainBody.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
     declaredInputs.add(im[1]);
   }
   const matches = stripped.matchAll(/<--([^;]+);/g);
@@ -318,7 +358,7 @@ export async function verifyCircuitLive(
     const cliJs = resolveCircomCliJs();
     const t0 = performance.now();
     try {
-      await execFileAsync(process.execPath, [cliJs, 'circuit.circom', '--r1cs', '--wasm', '-o', '.'], {
+      await execFileAsync(process.execPath, [cliJs, 'circuit.circom', '--r1cs', '--wasm', '--sym', '-o', '.'], {
         cwd: workDir,
         timeout: 15_000,
         windowsHide: true,
@@ -513,6 +553,9 @@ export async function verifyCircuitLive(
       poisonedOutputAttackRejected = ok;
     }
 
+    const symPath = path.join(workDir, 'circuit.sym');
+    const symMap = fs.existsSync(symPath) ? parseSymWireMap(fs.readFileSync(symPath, 'utf8')) : new Map<string, number>();
+
     let outOfDomainBoundaryRejected = true;
     for (let bIdx = 0; bIdx < badInputs.length; bIdx++) {
       const res = workerRun.results[spec.testVectors.length + bIdx];
@@ -522,25 +565,10 @@ export async function verifyCircuitLive(
           break;
         }
       } else {
-        const nIn = r1cs.nPubIn + r1cs.nPrvIn;
-        if (spec.family === 'range-bitpack' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
-          const salt = BigInt(spec.params.salt as number);
-          const a = BigInt(badInputs[bIdx].a as string);
-          const b = BigInt(badInputs[bIdx].b as string);
-          const out = (a * b + salt * (a + b)) % BN254_PRIME;
-          if (checkR1csSatisfaction(r1cs, [1n, out, a, b]).satisfied) {
-            outOfDomainBoundaryRejected = false;
-            break;
-          }
-        } else if (spec.family === 'conditional-mux' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
-          const lanes = spec.params.lanes as number;
-          const sel = BigInt(badInputs[bIdx].sel as string);
-          const oneMinusSel = (BN254_PRIME + 1n - sel) % BN254_PRIME;
-          const outs = Array.from({ length: lanes }, () => (oneMinusSel * 1n + sel * 2n) % BN254_PRIME);
-          if (checkR1csSatisfaction(r1cs, [1n, ...outs, sel, ...Array(lanes).fill(1n), ...Array(lanes).fill(2n)]).satisfied) {
-            outOfDomainBoundaryRejected = false;
-            break;
-          }
+        const algForge = trySynthesizeOutOfDomainWitness(r1cs, symMap, badInputs[bIdx]);
+        if (algForge.forged) {
+          outOfDomainBoundaryRejected = false;
+          break;
         }
       }
     }
