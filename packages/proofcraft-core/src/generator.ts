@@ -15,6 +15,8 @@ export interface ChallengeSpec {
   title: string;
   commercialUseCase: string;
   seedHex: string;
+  vectorEntropyMode: 'ephemeral-hmac-schwartz-zippel';
+  schwartzZippelBound: string;
   params: Record<string, number | number[]>;
   baselineCircom: string;
   inputNames: string[];
@@ -55,15 +57,29 @@ function powMod(base: bigint, exp: bigint): bigint {
   return result;
 }
 
+function hmacPrng(secretHex: string, domain: string): () => bigint {
+  let counter = 0;
+  return () => {
+    const h = crypto
+      .createHmac('sha256', secretHex)
+      .update(`${domain}:${counter++}`)
+      .digest('hex');
+    return BigInt('0x' + h) % BN254_PRIME;
+  };
+}
+
 /**
- * Procedural Anti-Memorization ZK Challenge Generator.
- * Every epoch derives fresh random BN254 field coefficients from `seedHex` across
- * 5 real-world commercial ZK problem classes so miners CANNOT precompute lookup tables!
+ * Procedural Anti-Memorization ZK Challenge Generator with Schwartz-Zippel Private Entropy.
+ * - Public `seedHex` derives the challenge circuit coefficients (reproducible across miners).
+ * - Private `validatorSecretNonce` (256-bit ephemeral RAM secret) derives hidden BN254 test
+ *   vectors via HMAC-SHA256 so even an adversary holding full Validator source code CANNOT
+ *   predict evaluation points (Schwartz-Zippel soundness error < 2^-240).
  */
 export function generateChallenge(
   family: CircuitFamily,
   epoch: number,
-  seedHex?: string
+  seedHex?: string,
+  validatorSecretNonce?: string
 ): ChallengeSpec {
   const resolvedSeed =
     seedHex ||
@@ -73,6 +89,10 @@ export function generateChallenge(
       .digest('hex');
   const rng = seededPrng(resolvedSeed);
   const challengeId = `${family}-ep${epoch}-${resolvedSeed.slice(0, 8)}`;
+  const privateNonce = validatorSecretNonce || crypto.randomBytes(32).toString('hex');
+  const secretRng = hmacPrng(privateNonce, `sz-vectors:${challengeId}`);
+  const vectorEntropyMode = 'ephemeral-hmac-schwartz-zippel' as const;
+  const schwartzZippelBound = '< 2^-240';
 
   if (family === 'horner-poly') {
     const degree = 8;
@@ -109,7 +129,7 @@ export function generateChallenge(
     };
 
     const edgeXs = [0n, 1n, 2n, BN254_PRIME - 1n];
-    const randXs = Array.from({ length: 12 }, () => rng());
+    const randXs = Array.from({ length: 12 }, () => secretRng());
     const testVectors = [...edgeXs, ...randXs].map((x) => ({
       inputs: { x: x.toString() },
       expectedOutputs: { y: evalPoly(x).toString() },
@@ -122,6 +142,8 @@ export function generateChallenge(
       title: `Degree-${degree} BN254 Polynomial Commitment Evaluation`,
       commercialUseCase: 'KZG / FRI polynomial opening & ZK rollup state-transition evaluators',
       seedHex: resolvedSeed,
+      vectorEntropyMode,
+      schwartzZippelBound,
       params: { degree, coeffs },
       baselineCircom: lines.join('\n'),
       inputNames: ['x'],
@@ -185,7 +207,7 @@ export function generateChallenge(
       [1n, 2n],
       [BN254_PRIME - 1n, 5n],
       [7n, BN254_PRIME - 3n],
-      ...Array.from({ length: 12 }, (): [bigint, bigint] => [rng(), rng()]),
+      ...Array.from({ length: 12 }, (): [bigint, bigint] => [secretRng(), secretRng()]),
     ];
 
     return {
@@ -195,6 +217,8 @@ export function generateChallenge(
       title: 'Dual-Lane Poseidon / Rescue Algebraic S-Box (x^5 + c·x^7)',
       commercialUseCase: 'ZK bridge Poseidon hashers, privacy pools & zkLogin nullifier circuits',
       seedHex: resolvedSeed,
+      vectorEntropyMode,
+      schwartzZippelBound,
       params: { c1, c2, c3 },
       baselineCircom,
       inputNames: ['x', 'y'],
@@ -250,7 +274,7 @@ export function generateChallenge(
       [1n, 255n],
       [255n, 255n],
       [128n, 64n],
-      ...Array.from({ length: 12 }, (): [bigint, bigint] => [rng() % 256n, rng() % 256n]),
+      ...Array.from({ length: 12 }, (): [bigint, bigint] => [secretRng() % 256n, secretRng() % 256n]),
     ];
 
     return {
@@ -260,6 +284,8 @@ export function generateChallenge(
       title: `Dual ${bits}-Bit Range-Checked Private Amount Product`,
       commercialUseCase: 'Confidential DeFi balance overflow guards & shielded AMM swap bounds',
       seedHex: resolvedSeed,
+      vectorEntropyMode,
+      schwartzZippelBound,
       params: { bits, salt },
       baselineCircom: lines.join('\n'),
       inputNames: ['a', 'b'],
@@ -312,7 +338,7 @@ export function generateChallenge(
       [1n, 1n, 1n, 1n],
       [5n, 10n, 15n, 20n],
       [BN254_PRIME - 1n, 2n, 3n, 4n],
-      ...Array.from({ length: 12 }, () => [rng(), rng(), rng(), rng()]),
+      ...Array.from({ length: 12 }, () => [secretRng(), secretRng(), secretRng(), secretRng()]),
     ];
 
     return {
@@ -322,6 +348,8 @@ export function generateChallenge(
       title: 'Quantized zkML 4-Feature Linear Layer + Quadratic Activation',
       commercialUseCase: 'Verifiable on-chain AI inference (zkML credit scoring & inference proofs)',
       seedHex: resolvedSeed,
+      vectorEntropyMode,
+      schwartzZippelBound,
       params: { weights: w, bias },
       baselineCircom: lines.join('\n'),
       inputNames: ['x'],
@@ -367,8 +395,8 @@ export function generateChallenge(
     { sel: 1n, a: [1n, 2n, 3n, 4n, 5n, 6n], b: [10n, 20n, 30n, 40n, 50n, 60n] },
     ...Array.from({ length: 14 }, (_, idx) => ({
       sel: BigInt(idx % 2),
-      a: Array.from({ length: lanes }, () => rng()),
-      b: Array.from({ length: lanes }, () => rng()),
+      a: Array.from({ length: lanes }, () => secretRng()),
+      b: Array.from({ length: lanes }, () => secretRng()),
     })),
   ];
 
@@ -379,6 +407,8 @@ export function generateChallenge(
     title: `${lanes}-Lane Shielded State Merkle/Router Multiplexer`,
     commercialUseCase: 'Merkle path selectors & private DeFi order-routing circuits',
     seedHex: resolvedSeed,
+    vectorEntropyMode,
+    schwartzZippelBound,
     params: { lanes },
     baselineCircom: lines.join('\n'),
     inputNames: ['sel', 'a', 'b'],

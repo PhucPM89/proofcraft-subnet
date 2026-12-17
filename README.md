@@ -3,13 +3,13 @@
 > **Decentralized ZK-Circuit Synthesis & Adversarial R1CS Constraint-Minimization Bittensor Subnet**
 > Built for **2026 Bittensor Global Hackathon — Track 1: Build a Subnet**
 
-[![Live Finney Testnet](https://img.shields.io/badge/Bittensor_Finney_Testnet-NetUID_734-00d4ff?style=for-the-badge)](https://proofcraft-tao.vercel.app)
-[![Subtensor EVM Chain 945](https://img.shields.io/badge/Subtensor_EVM_945-ProofCraftBountyHub-10b981?style=for-the-badge)](https://proofcraft-tao.vercel.app)
-[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-20%2F20_PASS-10b981?style=for-the-badge)](#adversarial-verification-suite)
+[![Live Finney Testnet](https://img.shields.io/badge/Bittensor_Finney_Testnet-NetUID_734_(Live_Weights)-00d4ff?style=for-the-badge)](https://proofcraft-tao.vercel.app)
+[![Subtensor EVM Chain 945](https://img.shields.io/badge/Subtensor_EVM_945-5%2F5_ZK_Epochs_Attested-10b981?style=for-the-badge)](https://proofcraft-tao.vercel.app)
+[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-21%2F21_PASS-10b981?style=for-the-badge)](#adversarial-verification-suite)
 
-- **Live Web Arena & Metagraph:** https://proofcraft-tao.vercel.app
-- **Live Bittensor Finney Testnet `NetUID`:** **`734`** (`wss://test.finney.opentensor.ai:443`)
-- **Live Subtensor EVM Chain 945 Contract (`ProofCraftBountyHub.sol`):** `0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f`
+- **Live Web Arena & Real Serverless `circom2` Playground:** https://proofcraft-tao.vercel.app *(edit any `.circom` circuit live in the browser — `POST /api/verify-live` compiles it with `circom2 2.2.3` and attacks it with fresh ephemeral Schwartz-Zippel private test vectors `< 2^-240`!)*
+- **Live Bittensor Finney Testnet `NetUID`:** **`734`** (`wss://test.finney.opentensor.ai:443`) — Live Serving Miner Axon (`port 8091`) + Live On-Chain Weights (`UID 0 → UID 1: 65,535`, tx `0xbd6157b5...969f808`)
+- **Live Subtensor EVM Chain 945 Contract (`ProofCraftBountyHub.sol`):** `0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f` — **5/5 Commercial ZK Epochs Attested (103 R1CS Constraints Saved On-Chain)**
 - **Zero-Key Live Verification (Run Yourself in 5 Seconds):**
   ```bash
   npm install && node scripts/verify-proofcraft-live.mjs

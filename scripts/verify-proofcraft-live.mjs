@@ -27,13 +27,15 @@ console.log(`\n=== ProofCraft Zero-Key Live On-Chain Verifier (NetUID ${NETUID} 
 const provider = new WsProvider(manifest.wsEndpoint);
 const api = await ApiPromise.create({ provider });
 const header = await api.rpc.chain.getHeader();
-const [subN, identity, valUid, minerUid, valAlpha, crEnabled] = await Promise.all([
+const [subN, identity, valUid, minerUid, valAlpha, crEnabled, weights0, minerAxon] = await Promise.all([
   api.query.subtensorModule.subnetworkN(NETUID),
   api.query.subtensorModule.subnetIdentitiesV3(NETUID),
   api.query.subtensorModule.uids(NETUID, manifest.wallets.validatorHotkey),
   api.query.subtensorModule.uids(NETUID, manifest.wallets.minerHotkey),
   api.query.subtensorModule.totalHotkeyAlpha(manifest.wallets.validatorHotkey, NETUID),
   api.query.subtensorModule.commitRevealWeightsEnabled(NETUID),
+  api.query.subtensorModule.weights(NETUID, 0),
+  api.query.subtensorModule.axons(NETUID, manifest.wallets.minerHotkey),
 ]);
 await api.disconnect();
 
@@ -46,10 +48,15 @@ const finneyCheck = {
   minerUid: Number(minerUid.toString()),
   validatorAlphaStakeRao: valAlpha.toString(),
   commitRevealWeightsEnabled: crEnabled.toHuman(),
+  liveWeightsUid0: weights0.toHuman(),
+  liveMinerAxon: minerAxon.toHuman(),
 };
 console.log('[1/2] Bittensor Finney Testnet Live State:');
 console.log(JSON.stringify(finneyCheck, null, 2));
 if (finneyCheck.subnetworkN < 2) throw new Error('Expected >= 2 registered neurons on NetUID 734');
+if (!Array.isArray(finneyCheck.liveWeightsUid0) || finneyCheck.liveWeightsUid0.length === 0) {
+  throw new Error('Expected live non-zero weights for UID 0 on NetUID 734');
+}
 
 // 2. Verify Subtensor EVM Chain 945 ProofCraftBountyHub via pure JSON-RPC
 // Selectors: subnetNetuid()=0x..., totalBountiesSettled()=..., etc. Use keccak or precomputed selectors:

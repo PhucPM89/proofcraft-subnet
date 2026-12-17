@@ -51,6 +51,20 @@
     "setMinAllowedWeights": {
       "txHash": "0x09c41ae6ae9fea23078a3d9b19e3f8176741260427b79c7818554885a76bcf0c",
       "blockHash": "0x406fe963ab7e25145693aeedd3939d192d6fd34be733b03c52dfafcb5ddc9645"
+    },
+    "fundMinerHotkey": {
+      "txHash": "0xb5eb832c43922392ef6c60179b4c49ddaf861d569edf594c69ba082d2730954e",
+      "blockHash": "0xa2ce680e7db9fab12f0696cb471964abe0327df439efd573fc6cee02173dee20"
+    },
+    "serveAxonMiner": {
+      "txHash": "0x2d01225675121f4020eb72b872639916f113a375521ad8ef2d2a82f1641ef6cf",
+      "blockHash": "0x05e198a2ea640aff404cea423243fb0554ba8d4fe1954dabe12894b5bce265ba"
+    },
+    "setWeights": {
+      "txHash": "0xbd6157b5b8a14aa5c2a7523db7232fd1572678a09b60cd8a92a0160b9969f808",
+      "blockHash": "0x3299d69bb479ba8cb47a370224310b7abcd82117b9ec33dc4f0cb48f361b3937",
+      "uid": 1,
+      "u16Weight": 65535
     }
   },
   "uids": {
@@ -82,8 +96,71 @@
     "onChainMetrics": {
       "bountiesSettled": 1,
       "totalConstraintsSaved": 21,
-      "totalBuybackAccruedWei": "2000000000000000"
-    }
+      "totalBuybackAccruedWei": "2000000000000000",
+      "attestationCount": 5,
+      "totalFiveFamilyConstraintsSaved": 103
+    },
+    "epochAttestations": [
+      {
+        "epoch": 1,
+        "family": "horner-poly",
+        "challengeId": "horner-poly-ep1-717af9b8",
+        "baselineConstraints": 29,
+        "bestConstraints": 8,
+        "txHash": "0x18d8515e047622630dd44cc6a4572d4a72a9ca416042243efea9906e5b788f62"
+      },
+      {
+        "epoch": 2,
+        "family": "sbox-round",
+        "challengeId": "sbox-round-ep2-9f64b11e",
+        "baselineConstraints": 23,
+        "bestConstraints": 11,
+        "txHash": "0x51285bcc0e45b7156a2453a3661022a0b99d2c4584ede3cecf551b527fd6f9a1"
+      },
+      {
+        "epoch": 3,
+        "family": "range-bitpack",
+        "challengeId": "range-bitpack-ep3-d9ee5f16",
+        "baselineConstraints": 52,
+        "bestConstraints": 20,
+        "txHash": "0x6feb13f2a860a98f6579b0dfa206e5221df39c53780be8a5ffab6d0699cd3c01"
+      },
+      {
+        "epoch": 4,
+        "family": "zkml-dot",
+        "challengeId": "zkml-dot-ep4-2e25e393",
+        "baselineConstraints": 21,
+        "bestConstraints": 1,
+        "txHash": "0xc722257831bc8f69d871c891c3c1bdb5bbbb8c6ca7c59228bb505202fd80d1d2"
+      },
+      {
+        "epoch": 5,
+        "family": "conditional-mux",
+        "challengeId": "conditional-mux-ep5-5e860749",
+        "baselineConstraints": 25,
+        "bestConstraints": 7,
+        "txHash": "0x5af06bdfd12ea3bdd74cffd76eeda55c8766debffc77b6ff1fd18b18d7f864fd"
+      }
+    ]
   },
-  "onChainWeightsUid0": []
+  "onChainWeightsUid0": [
+    [
+      "1",
+      "65,535"
+    ]
+  ],
+  "liveMinerAxon": {
+    "block": "8,680,154",
+    "version": "200",
+    "ip": "3,325,256,777",
+    "port": "8,091",
+    "ipType": "4",
+    "protocol": "0",
+    "placeholder1": "0",
+    "placeholder2": "0"
+  },
+  "validatorPermit": [
+    false,
+    false
+  ]
 }

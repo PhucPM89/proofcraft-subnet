@@ -400,3 +400,19 @@ test('12. Hard Gate #1 Exploit Fix (Dead-Var Sybil Evasion): Union-Find R1CS Top
   assert.equal(scores[1].duplicateGroupSize, 2);
   assert.ok(scores[1].verdict.includes('PENALIZED_SYBIL_CLUSTER'));
 });
+
+test('13. v2.0 First-Principles Upgrade (Schwartz-Zippel Ephemeral Validator Entropy): identical public spec, unpredictable private BN254 test vectors', () => {
+  const s1 = generateChallenge('horner-poly', 200);
+  const s2 = generateChallenge('horner-poly', 200);
+
+  // Public circuit specification MUST be identical for the same epoch/family
+  assert.equal(s1.challengeId, s2.challengeId);
+  assert.equal(s1.baselineCircom, s2.baselineCircom);
+  assert.deepEqual(s1.params, s2.params);
+  assert.equal(s1.vectorEntropyMode, 'ephemeral-hmac-schwartz-zippel');
+
+  // Private Schwartz-Zippel random test vectors (indices 4..15) MUST differ across ephemeral nonces!
+  const rand1 = s1.testVectors.slice(4).map((v) => v.inputs.x);
+  const rand2 = s2.testVectors.slice(4).map((v) => v.inputs.x);
+  assert.notDeepEqual(rand1, rand2, 'Secret Schwartz-Zippel vectors MUST NOT be predictable from public epoch/family');
+});

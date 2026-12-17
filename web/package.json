@@ -1,6 +1,6 @@
 {
   "name": "proofcraft-web",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "circom2": "^0.2.23",
     "lucide-react": "^0.468.0",
     "next": "^15.5.9",
     "react": "^19.0.0",
