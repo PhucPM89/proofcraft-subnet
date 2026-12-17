@@ -555,3 +555,44 @@ test('16. v2.2 Yuma Consensus Bit-For-Bit Determinism: heterogeneous Validator C
     'All Validators MUST produce bit-for-bit identical u16 weights regardless of CPU speed'
   );
 });
+
+test('17. v2.3 Anti-OOM R1CS DoS Guard: 2500-constraint loop bomb is immediately SLASHED before Jacobian allocation', async () => {
+  const spec = generateChallenge('horner-poly', 170);
+  const oomBomb = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    signal t[2500];',
+    '    t[0] <== x * x;',
+    '    for (var i = 1; i < 2500; i++) {',
+    '        t[i] <== t[i - 1] * x;',
+    '    }',
+    '    y <== t[2499];',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, oomBomb);
+  assert.equal(audit.compiledOk, true, audit.compileError);
+  assert.ok(audit.mConstraints > 2000);
+  assert.equal(audit.soundnessPassed, false);
+  assert.ok(audit.slashReason?.startsWith('R1CS_COMPLEXITY_LIMIT_EXCEEDED'));
+});
+
+test('18. v2.3 Duplicate Hotkey Guard: repeated hotkey in same epoch is REJECTED without inflating Sybil clusters', async () => {
+  const spec = generateChallenge('horner-poly', 180);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
+
+  const commit = computeSubmissionCommitment('hk-same', spec.challengeId, 's1', optAudit.canonicalAstHash);
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
+    { minerUid: 1, minerHotkey: 'hk-same', challengeId: spec.challengeId, commitmentHex: commit, revealedSalt: 's1', audit: optAudit },
+    { minerUid: 1, minerHotkey: 'hk-same', challengeId: spec.challengeId, commitmentHex: commit, revealedSalt: 's1', audit: optAudit },
+  ]);
+
+  assert.equal(scores[0].duplicateGroupSize, 1, 'first valid submission must NOT be penalized by duplicate replay of own hotkey');
+  assert.equal(scores[0].u16Weight, 65535);
+  assert.equal(scores[1].u16Weight, 0);
+  assert.equal(scores[1].verdict, 'REJECTED: DUPLICATE_HOTKEY_SUBMISSION');
+});

@@ -281,6 +281,34 @@ export async function verifyCircuitSubmission(
 
     const r1csBytes = fs.readFileSync(path.join(workDir, 'circuit.r1cs'));
     const r1cs = parseR1csBinary(r1csBytes);
+    const MAX_ALLOWED_R1CS = 2000;
+    const MAX_ALLOWED_WIRES = 2000;
+    if (r1cs.mConstraints > MAX_ALLOWED_R1CS || r1cs.nWires > MAX_ALLOWED_WIRES) {
+      return {
+        compiledOk: true,
+        compileMs,
+        mConstraints: r1cs.mConstraints,
+        nWires: r1cs.nWires,
+        nPubOut: r1cs.nPubOut,
+        completenessPassed: false,
+        vectorsTested: 0,
+        vectorsPassed: 0,
+        soundnessPassed: false,
+        unconstrainedOutputWires: [],
+        poisonedOutputAttackRejected: false,
+        outOfDomainBoundaryRejected: false,
+        unconstrainedArrowAuditPassed: false,
+        crossVectorSwapAttackRejected: false,
+        inputOutputGraphConnected: false,
+        jacobianOutputUniquenessPassed: false,
+        jacobianFreeOutputDof: 0,
+        jacobianTangentForgeryFound: false,
+        slashReason: `R1CS_COMPLEXITY_LIMIT_EXCEEDED (${r1cs.mConstraints} constraints / ${r1cs.nWires} wires > ${MAX_ALLOWED_R1CS})`,
+        canonicalAstHash,
+        r1csTopologyHash: '',
+        witnessAvgMs: 0,
+      };
+    }
     const r1csTopologyHash = computeR1csTopologyHash(r1cs);
 
     const wasmBytes = fs.readFileSync(path.join(workDir, 'circuit_js', 'circuit.wasm'));

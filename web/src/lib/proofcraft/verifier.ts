@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { promisify } from 'node:util';
 import type { ChallengeSpec } from './generator';
 import {
@@ -243,12 +244,59 @@ export async function verifyCircuitLive(
     const compileMs = Math.round(performance.now() - t0);
 
     const r1cs = parseR1csBinary(fs.readFileSync(path.join(workDir, 'circuit.r1cs')));
+    const MAX_ALLOWED_R1CS = 2000;
+    const MAX_ALLOWED_WIRES = 2000;
+    if (r1cs.mConstraints > MAX_ALLOWED_R1CS || r1cs.nWires > MAX_ALLOWED_WIRES) {
+      return {
+        compiledOk: true,
+        compileMs,
+        mConstraints: r1cs.mConstraints,
+        nWires: r1cs.nWires,
+        nPubOut: r1cs.nPubOut,
+        completenessPassed: false,
+        vectorsTested: 0,
+        vectorsPassed: 0,
+        soundnessPassed: false,
+        unconstrainedOutputWires: [],
+        poisonedOutputAttackRejected: false,
+        outOfDomainBoundaryRejected: false,
+        unconstrainedArrowAuditPassed: false,
+        crossVectorSwapAttackRejected: false,
+        inputOutputGraphConnected: false,
+        jacobianOutputUniquenessPassed: false,
+        jacobianFreeOutputDof: 0,
+        jacobianTangentForgeryFound: false,
+        slashReason: `R1CS_COMPLEXITY_LIMIT_EXCEEDED (${r1cs.mConstraints} constraints / ${r1cs.nWires} wires > ${MAX_ALLOWED_R1CS})`,
+        canonicalAstHash,
+        r1csTopologyHash: '',
+        witnessAvgMs: 0,
+        vectorEntropyMode: spec.vectorEntropyMode,
+        schwartzZippelBound: spec.schwartzZippelBound,
+      };
+    }
     const r1csTopologyHash = computeR1csTopologyHash(r1cs);
     const wasmBytes = fs.readFileSync(path.join(workDir, 'circuit_js', 'circuit.wasm'));
     const wcCode = fs.readFileSync(path.join(workDir, 'circuit_js', 'witness_calculator.js'), 'utf8');
     const wcModule: { exports: unknown } = { exports: {} };
-    const loadWc = new Function('module', 'exports', wcCode);
-    loadWc(wcModule, wcModule.exports);
+    // Execute generated witness_calculator inside an isolated VM context (NO process, fs, require, or global env!)
+    const sandbox = vm.createContext({
+      module: wcModule,
+      exports: wcModule.exports,
+      WebAssembly,
+      BigInt,
+      Uint8Array,
+      Uint32Array,
+      Int32Array,
+      DataView,
+      ArrayBuffer,
+      Buffer,
+      TextDecoder,
+      Error,
+      TypeError,
+      RangeError,
+      Promise,
+    });
+    vm.runInContext(wcCode, sandbox, { timeout: 2000 });
     const builder = wcModule.exports as (wasm: Buffer) => Promise<{
       calculateWitness: (inputs: Record<string, string | string[]>, sanity: boolean) => Promise<bigint[]>;
     }>;

@@ -57,20 +57,23 @@ export function scoreEpochSubmissions(
   baselineWires: number,
   submissions: CommitRevealEnvelope[]
 ): MinerEpochScore[] {
+  const seenHotkeys = new Set<string>();
   const verifiedFlags = submissions.map((sub) => {
+    const isDuplicateHotkey = seenHotkeys.has(sub.minerHotkey);
+    seenHotkeys.add(sub.minerHotkey);
     const expectedCommit = computeSubmissionCommitment(
       sub.minerHotkey,
       sub.challengeId,
       sub.revealedSalt,
       sub.audit.canonicalAstHash
     );
-    const commitValid = expectedCommit === sub.commitmentHex;
+    const commitValid = !isDuplicateHotkey && expectedCommit === sub.commitmentHex;
     const soundAndComplete =
       sub.audit.compiledOk &&
       sub.audit.completenessPassed &&
       sub.audit.soundnessPassed;
     const strictlyImproved = sub.audit.mConstraints < baselineConstraints;
-    return { commitValid, soundAndComplete, strictlyImproved };
+    return { isDuplicateHotkey, commitValid, soundAndComplete, strictlyImproved };
   });
 
   // Union-Find Sybil clustering: merges two valid submissions if they collide on
@@ -119,11 +122,28 @@ export function scoreEpochSubmissions(
   });
 
   const rawScores: MinerEpochScore[] = submissions.map((sub, idx) => {
-    const { commitValid, soundAndComplete, strictlyImproved } = verifiedFlags[idx];
+    const { isDuplicateHotkey, commitValid, soundAndComplete, strictlyImproved } = verifiedFlags[idx];
     const reductionPct =
       baselineConstraints > 0 && sub.audit.compiledOk
         ? Number((((baselineConstraints - sub.audit.mConstraints) / baselineConstraints) * 100).toFixed(2))
         : 0;
+
+    if (isDuplicateHotkey) {
+      return {
+        minerUid: sub.minerUid,
+        minerHotkey: sub.minerHotkey,
+        commitValid: false,
+        soundAndComplete,
+        baselineConstraints,
+        minerConstraints: sub.audit.mConstraints,
+        reductionPct,
+        duplicateGroupSize: 0,
+        rawScore: 0,
+        normalizedWeight: 0,
+        u16Weight: 0,
+        verdict: 'REJECTED: DUPLICATE_HOTKEY_SUBMISSION',
+      };
+    }
 
     if (!commitValid) {
       return {

@@ -323,7 +323,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.2</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.3</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -433,7 +433,7 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">24 / 24 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">26 / 26 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
               Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
@@ -950,7 +950,7 @@ export default function ProofCraftDashboard() {
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6">
               <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
-                Verified 24 / 24 Adversarial Test Suite (16 Core circom2 + 8 Solidity Chain 945)
+                Verified 26 / 26 Adversarial Test Suite (18 Core circom2 + 8 Solidity Chain 945)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {[
