@@ -235,9 +235,13 @@ export async function verifyCircuitLive(
     const r1cs = parseR1csBinary(fs.readFileSync(path.join(workDir, 'circuit.r1cs')));
     const r1csTopologyHash = computeR1csTopologyHash(r1cs);
     const wasmBytes = fs.readFileSync(path.join(workDir, 'circuit_js', 'circuit.wasm'));
-    const wcPath = path.join(workDir, 'circuit_js', 'witness_calculator.js');
-    // Load generated CJS witness_calculator from /tmp cleanly bypassing Next bundler
-    const builder = req(wcPath);
+    const wcCode = fs.readFileSync(path.join(workDir, 'circuit_js', 'witness_calculator.js'), 'utf8');
+    const wcModule: { exports: unknown } = { exports: {} };
+    const loadWc = new Function('module', 'exports', wcCode);
+    loadWc(wcModule, wcModule.exports);
+    const builder = wcModule.exports as (wasm: Buffer) => Promise<{
+      calculateWitness: (inputs: Record<string, string | string[]>, sanity: boolean) => Promise<bigint[]>;
+    }>;
     const wc = await builder(wasmBytes);
 
     let vectorsPassed = 0;
