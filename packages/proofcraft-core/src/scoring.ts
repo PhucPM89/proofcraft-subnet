@@ -95,12 +95,16 @@ export function scoreEpochSubmissions(
 
   const astOwner = new Map<string, number>();
   const topoOwner = new Map<string, number>();
+  // Round-4 Fix [HIGH-1]: Cluster exact Pareto-frontier (mConstraints, nWires) ties so zero-cost
+  // ideal rewrites (`sel*(sel-1+b-a)+a` or `a*(x+c1)`) CANNOT multiply Sybil payouts!
+  const costOwner = new Map<string, number>();
 
   submissions.forEach((sub, idx) => {
     const f = verifiedFlags[idx];
     if (!(f.commitValid && f.soundAndComplete && f.strictlyImproved)) return;
     const ast = sub.audit.canonicalAstHash;
     const topo = sub.audit.r1csTopologyHash;
+    const costKey = `${sub.audit.mConstraints}:${sub.audit.nWires}`;
     if (ast) {
       const prev = astOwner.get(ast);
       if (prev !== undefined) union(prev, idx);
@@ -111,6 +115,9 @@ export function scoreEpochSubmissions(
       if (prev !== undefined) union(prev, idx);
       else topoOwner.set(topo, idx);
     }
+    const prevCost = costOwner.get(costKey);
+    if (prevCost !== undefined) union(prevCost, idx);
+    else costOwner.set(costKey, idx);
   });
 
   const clusterSizes = new Map<number, number>();

@@ -803,3 +803,134 @@ test('27. v2.5 Round-3 Kill [M1]: Dead-template signal input pollution cannot sm
   assert.equal(audit.unconstrainedArrowAuditPassed, false, 'Dead-template signal input MUST NOT whitelist main template <--!');
   assert.equal(audit.soundnessPassed, false);
 });
+
+test('28. v2.6 Round-4 Kill [CRIT-1]: 3-constraint range-bitpack with coupled quadratic stall + WASM 1\\ok trap is SLASHED by Tonelli-Shanks Quadratic Branching', async () => {
+  const spec = generateChallenge('range-bitpack', 280);
+  const salt = spec.params.salt;
+  const quadStallCheat = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    var ok = ((a >> 8) == 0) * ((b >> 8) == 0);',
+    '    var boom = 1 \\ ok;',
+    '    signal ba0 <-- (a >> 0) & 1;',
+    '    ba0 * (ba0 - 1) === 0;',
+    '    signal u <== (ba0 + 1) * (ba0 + 1);',
+    `    out <== a * b + ${salt} * (a + b) + 0 * u;`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const audit = await verifyCircuitSubmission(spec, quadStallCheat);
+  assert.equal(audit.soundnessPassed, false, '3-constraint quadratic-stall range bypass MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Algebraic solver MUST branch ba0=0, solve u=1, and forge out-of-domain witness!');
+});
+
+test('29. v2.6 Round-4 Kill [CRIT-2]: Dropping top-bit boolean check ba[7] (ZERO WASM trap!) is SLASHED by Unconditional Algebraic Solver', async () => {
+  const spec = generateChallenge('range-bitpack', 290);
+  const salt = spec.params.salt;
+  const dropTopBit = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    signal ba[8]; signal bb[8];',
+    '    var lcA = 0; var lcB = 0;',
+    '    for (var i = 0; i < 8; i++) {',
+    '        ba[i] <-- (a >> i) & 1;',
+    '        bb[i] <-- (b >> i) & 1;',
+    '        if (i < 7) { ba[i] * (ba[i] - 1) === 0; bb[i] * (bb[i] - 1) === 0; }',
+    '        lcA += ba[i] * (1 << i);',
+    '        lcB += bb[i] * (1 << i);',
+    '    }',
+    '    lcA === a; lcB === b;',
+    '    signal ab <== a * b;',
+    `    out <== ab + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const audit = await verifyCircuitSubmission(spec, dropTopBit);
+  assert.equal(audit.soundnessPassed, false, 'Dropping top-bit boolean check ba[7] MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Algebraic solver MUST synthesize ba[0..6]=0, ba[7]=2 for a=256!');
+});
+
+test('30. v2.6 Round-4 Kill [HIGH-1]: Zero-constraint/zero-wire ideal rewrite Sybil on conditional-mux is clustered by Pareto-Tie Sybil Penalty', async () => {
+  const spec = generateChallenge('conditional-mux', 300);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const honestSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const idealRewrite = honestSrc.replace(
+    'out[i] <== sel * (b[i] - a[i]) + a[i];',
+    'out[i] <== sel * (sel - 1 + b[i] - a[i]) + a[i];'
+  );
+  const a1 = await verifyCircuitSubmission(spec, honestSrc);
+  const a2 = await verifyCircuitSubmission(spec, idealRewrite);
+  assert.equal(a1.soundnessPassed, true);
+  assert.equal(a2.soundnessPassed, true);
+  assert.equal(a1.mConstraints, a2.mConstraints);
+  assert.equal(a1.nWires, a2.nWires);
+
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-1', spec.challengeId, 's1', a1.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: a1,
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-2',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-2', spec.challengeId, 's2', a2.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: a2,
+    },
+  ]);
+  assert.equal(scores[0].duplicateGroupSize, 2, 'Exact (mConstraints, nWires) Pareto-tie Sybil MUST be clustered!');
+  assert.equal(scores[1].duplicateGroupSize, 2);
+});
+
+test('31. v2.6 Round-4 Kill [MED-1]: Sub-template <-- shadowing & log("{") brace-desync are SLASHED by AST guard', async () => {
+  const spec = generateChallenge('horner-poly', 310);
+  const subTplShadow = [
+    'pragma circom 2.1.6;',
+    'template Shadow() {',
+    '    signal input z;',
+    '    signal output r;',
+    '    var x = z * z + 7;',
+    '    signal b <-- (x >> 0) & 1;',
+    '    b * (b - 1) === 0;',
+    '    r <== b;',
+    '}',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    component s = Shadow();',
+    '    s.z <== x;',
+    '    y <== x * x + s.r;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const a1 = await verifyCircuitSubmission(spec, subTplShadow);
+  assert.equal(a1.unconstrainedArrowAuditPassed, false, 'Sub-template <-- MUST be rejected!');
+
+  const logBraceCheat = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    log("{");',
+    '    var v = x * x + 5;',
+    '    signal b <-- (v >> 0) & 1;',
+    '    b * (b - 1) === 0;',
+    '    y <== x * x + b;',
+    '}',
+    'template Fake() { signal input v; log("}"); }',
+    'component main = Main();',
+  ].join('\n');
+  const a2 = await verifyCircuitSubmission(spec, logBraceCheat);
+  assert.equal(a2.unconstrainedArrowAuditPassed, false, 'String-literal brace desync MUST be rejected!');
+});

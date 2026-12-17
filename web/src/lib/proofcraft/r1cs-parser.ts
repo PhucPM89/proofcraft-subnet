@@ -515,11 +515,60 @@ export function parseSymWireMap(symText: string): Map<string, number> {
   return map;
 }
 
+function modPow(base: bigint, exp: bigint, p: bigint): bigint {
+  let result = 1n;
+  let b = modNorm(base, p);
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % p;
+    b = (b * b) % p;
+    e >>= 1n;
+  }
+  return result;
+}
+
 /**
- * Red-Team v2.5 Fix [C2]: Direct Algebraic R1CS Witness Solver via Iterative Constraint Propagation.
- * Given an out-of-domain input assignment mapped by `.sym` (immune to reordered `signal input` declarations
- * and dummy intermediate wires!), solves all uniquely-determined non-input wires over F_{BN254}
- * WITHOUT trusting the miner's untrusted WASM witness generator (defeats `trapArr[1 - ok]` / `1 \ ok` traps!).
+ * Tonelli-Shanks square root modulo BN254 prime p (returns null if non-residue).
+ */
+function modSqrtPrime(n: bigint, p: bigint): bigint | null {
+  const a = modNorm(n, p);
+  if (a === 0n) return 0n;
+  if (modPow(a, (p - 1n) >> 1n, p) !== 1n) return null;
+  let q = p - 1n;
+  let s = 0n;
+  while ((q & 1n) === 0n) {
+    q >>= 1n;
+    s += 1n;
+  }
+  if (s === 1n) return modPow(a, (p + 1n) >> 2n, p);
+  let z = 2n;
+  while (modPow(z, (p - 1n) >> 1n, p) !== p - 1n) z += 1n;
+  let m = s;
+  let c = modPow(z, q, p);
+  let t = modPow(a, q, p);
+  let r = modPow(a, (q + 1n) >> 1n, p);
+  while (t !== 1n) {
+    let i = 1n;
+    let tmp = (t * t) % p;
+    while (tmp !== 1n && i < m) {
+      tmp = (tmp * tmp) % p;
+      i += 1n;
+    }
+    if (i === m) return null;
+    const b = modPow(c, 1n << (m - i - 1n), p);
+    m = i;
+    c = (b * b) % p;
+    t = (t * c) % p;
+    r = (r * b) % p;
+  }
+  return r;
+}
+
+/**
+ * Red-Team v2.6 Fix [CRIT-1 & CRIT-2]: Direct Algebraic R1CS Witness Solver.
+ * Combines 1-unknown linear propagation + dense Gaussian RREF over F_{BN254} +
+ * Tonelli-Shanks univariate quadratic root branching (defeats WASM `1 \ ok` traps,
+ * coupled univariate quadratic stalls, AND dropped bit-boolean checks like `ba[7]`).
  */
 export function trySynthesizeOutOfDomainWitness(
   r1cs: ParsedR1cs,
@@ -527,112 +576,273 @@ export function trySynthesizeOutOfDomainWitness(
   badInput: Record<string, string | string[]>
 ): { forged: boolean; witness?: bigint[] } {
   const p = r1cs.prime;
-  const w = new Array<bigint>(r1cs.nWires).fill(0n);
-  const known = new Uint8Array(r1cs.nWires);
-  w[0] = 1n;
-  known[0] = 1;
+  const initW = new Array<bigint>(r1cs.nWires).fill(0n);
+  const initKnown = new Uint8Array(r1cs.nWires);
+  initW[0] = 1n;
+  initKnown[0] = 1;
 
   for (const [key, val] of Object.entries(badInput)) {
     if (Array.isArray(val)) {
       for (let i = 0; i < val.length; i++) {
         const wid = symMap.get(`main.${key}[${i}]`);
         if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
-          w[wid] = modNorm(BigInt(val[i]), p);
-          known[wid] = 1;
+          initW[wid] = modNorm(BigInt(val[i]), p);
+          initKnown[wid] = 1;
         }
       }
     } else {
       const wid = symMap.get(`main.${key}`);
       if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
-        w[wid] = modNorm(BigInt(val), p);
-        known[wid] = 1;
+        initW[wid] = modNorm(BigInt(val), p);
+        initKnown[wid] = 1;
       }
     }
   }
 
-  const analyzeLC = (terms: R1csTerm[]) => {
+  const analyzeLC = (terms: R1csTerm[], w: bigint[], known: Uint8Array) => {
     let knownSum = 0n;
     let unknownWire = -1;
     let unknownCoeff = 0n;
-    let unknownCount = 0;
+    const unknownMap = new Map<number, bigint>();
     for (const t of terms) {
-      if (t.coeff === 0n) continue;
-      if (t.wireId < r1cs.nWires && known[t.wireId]) {
+      if (t.coeff === 0n || t.wireId >= r1cs.nWires) continue;
+      if (known[t.wireId]) {
         knownSum = modNorm(knownSum + t.coeff * w[t.wireId], p);
-      } else if (t.wireId < r1cs.nWires) {
-        if (t.wireId === unknownWire) {
-          unknownCoeff = modNorm(unknownCoeff + t.coeff, p);
-        } else {
-          unknownCount++;
-          unknownWire = t.wireId;
-          unknownCoeff = modNorm(t.coeff, p);
-        }
+      } else {
+        const next = modNorm((unknownMap.get(t.wireId) ?? 0n) + t.coeff, p);
+        if (next === 0n) unknownMap.delete(t.wireId);
+        else unknownMap.set(t.wireId, next);
       }
     }
-    if (unknownCount === 1 && unknownCoeff === 0n) unknownCount = 0;
-    return { knownSum, unknownWire, unknownCoeff, unknownCount };
+    const unknownCount = unknownMap.size;
+    if (unknownCount === 1) {
+      const entry = unknownMap.entries().next().value as [number, bigint];
+      unknownWire = entry[0];
+      unknownCoeff = entry[1];
+    }
+    return { knownSum, unknownWire, unknownCoeff, unknownCount, unknownMap };
   };
 
-  for (let pass = 0; pass < r1cs.nWires + 4; pass++) {
-    let progress = false;
-    for (const con of r1cs.constraints) {
-      const la = analyzeLC(con.a);
-      const lb = analyzeLC(con.b);
-      const lc = analyzeLC(con.c);
+  const propagate = (w: bigint[], known: Uint8Array): boolean => {
+    for (let pass = 0; pass < r1cs.nWires + 4; pass++) {
+      let progress = false;
+      for (const con of r1cs.constraints) {
+        const la = analyzeLC(con.a, w, known);
+        const lb = analyzeLC(con.b, w, known);
+        const lc = analyzeLC(con.c, w, known);
 
-      if (la.unknownCount === 0 && lb.unknownCount === 0 && lc.unknownCount === 1) {
-        // (A·w)*(B·w) = lc.knownSum + lc.unknownCoeff * w[u]
-        const target = modNorm(la.knownSum * lb.knownSum - lc.knownSum, p);
-        w[lc.unknownWire] = (target * modInv(lc.unknownCoeff, p)) % p;
-        known[lc.unknownWire] = 1;
-        progress = true;
-      } else if (la.unknownCount === 1 && lb.unknownCount === 0 && lc.unknownCount === 0 && lb.knownSum !== 0n) {
-        // (la.knownSum + la.unknownCoeff * w[u]) * lb.knownSum = lc.knownSum
-        const aVal = (lc.knownSum * modInv(lb.knownSum, p)) % p;
-        const rhs = modNorm(aVal - la.knownSum, p);
-        w[la.unknownWire] = (rhs * modInv(la.unknownCoeff, p)) % p;
-        known[la.unknownWire] = 1;
-        progress = true;
-      } else if (lb.unknownCount === 1 && la.unknownCount === 0 && lc.unknownCount === 0 && la.knownSum !== 0n) {
-        const bVal = (lc.knownSum * modInv(la.knownSum, p)) % p;
-        const rhs = modNorm(bVal - lb.knownSum, p);
-        w[lb.unknownWire] = (rhs * modInv(lb.unknownCoeff, p)) % p;
-        known[lb.unknownWire] = 1;
-        progress = true;
-      } else if (
-        la.unknownCount === 1 &&
-        lb.unknownCount === 0 &&
-        lc.unknownCount === 1 &&
-        la.unknownWire === lc.unknownWire
-      ) {
-        // (la.knownSum + ca*u)*B = lc.knownSum + cc*u => (ca*B - cc)*u = lc.knownSum - la.knownSum*B
-        const coeff = modNorm(la.unknownCoeff * lb.knownSum - lc.unknownCoeff, p);
-        if (coeff !== 0n) {
-          const rhs = modNorm(lc.knownSum - la.knownSum * lb.knownSum, p);
-          w[la.unknownWire] = (rhs * modInv(coeff, p)) % p;
+        if (la.unknownCount === 0 && lb.unknownCount === 0 && lc.unknownCount === 0) {
+          if ((la.knownSum * lb.knownSum) % p !== lc.knownSum) return false;
+          continue;
+        }
+        if (la.unknownCount === 0 && lb.unknownCount === 0 && lc.unknownCount === 1) {
+          const target = modNorm(la.knownSum * lb.knownSum - lc.knownSum, p);
+          w[lc.unknownWire] = (target * modInv(lc.unknownCoeff, p)) % p;
+          known[lc.unknownWire] = 1;
+          progress = true;
+        } else if (la.unknownCount === 1 && lb.unknownCount === 0 && lc.unknownCount === 0 && lb.knownSum !== 0n) {
+          const aVal = (lc.knownSum * modInv(lb.knownSum, p)) % p;
+          const rhs = modNorm(aVal - la.knownSum, p);
+          w[la.unknownWire] = (rhs * modInv(la.unknownCoeff, p)) % p;
           known[la.unknownWire] = 1;
           progress = true;
-        }
-      } else if (
-        lb.unknownCount === 1 &&
-        la.unknownCount === 0 &&
-        lc.unknownCount === 1 &&
-        lb.unknownWire === lc.unknownWire
-      ) {
-        const coeff = modNorm(lb.unknownCoeff * la.knownSum - lc.unknownCoeff, p);
-        if (coeff !== 0n) {
-          const rhs = modNorm(lc.knownSum - lb.knownSum * la.knownSum, p);
-          w[lb.unknownWire] = (rhs * modInv(coeff, p)) % p;
+        } else if (lb.unknownCount === 1 && la.unknownCount === 0 && lc.unknownCount === 0 && la.knownSum !== 0n) {
+          const bVal = (lc.knownSum * modInv(la.knownSum, p)) % p;
+          const rhs = modNorm(bVal - lb.knownSum, p);
+          w[lb.unknownWire] = (rhs * modInv(lb.unknownCoeff, p)) % p;
           known[lb.unknownWire] = 1;
           progress = true;
+        } else if (
+          la.unknownCount === 1 &&
+          lb.unknownCount === 0 &&
+          lc.unknownCount === 1 &&
+          la.unknownWire === lc.unknownWire
+        ) {
+          const coeff = modNorm(la.unknownCoeff * lb.knownSum - lc.unknownCoeff, p);
+          if (coeff !== 0n) {
+            const rhs = modNorm(lc.knownSum - la.knownSum * lb.knownSum, p);
+            w[la.unknownWire] = (rhs * modInv(coeff, p)) % p;
+            known[la.unknownWire] = 1;
+            progress = true;
+          }
+        } else if (
+          lb.unknownCount === 1 &&
+          la.unknownCount === 0 &&
+          lc.unknownCount === 1 &&
+          lb.unknownWire === lc.unknownWire
+        ) {
+          const coeff = modNorm(lb.unknownCoeff * la.knownSum - lc.unknownCoeff, p);
+          if (coeff !== 0n) {
+            const rhs = modNorm(lc.knownSum - lb.knownSum * la.knownSum, p);
+            w[lb.unknownWire] = (rhs * modInv(coeff, p)) % p;
+            known[lb.unknownWire] = 1;
+            progress = true;
+          }
         }
       }
-    }
-    if (!progress) break;
-  }
 
-  if (checkR1csSatisfaction(r1cs, w).satisfied) {
-    return { forged: true, witness: w };
-  }
+      if (!progress) {
+        // Dense Gaussian RREF over all constraints linear in remaining unknowns
+        const unknownCols: number[] = [];
+        const colIdx = new Map<number, number>();
+        const linRows: Array<{ coeffs: Map<number, bigint>; rhs: bigint }> = [];
+        for (const con of r1cs.constraints) {
+          const la = analyzeLC(con.a, w, known);
+          const lb = analyzeLC(con.b, w, known);
+          const lc = analyzeLC(con.c, w, known);
+          if (la.unknownCount > 0 && lb.unknownCount > 0) continue;
+          const rowMap = new Map<number, bigint>();
+          const rhs = modNorm(lc.knownSum - la.knownSum * lb.knownSum, p);
+          if (la.unknownCount > 0 && lb.knownSum !== 0n) {
+            for (const [wid, c] of la.unknownMap) {
+              rowMap.set(wid, modNorm((rowMap.get(wid) ?? 0n) + c * lb.knownSum, p));
+            }
+          }
+          if (lb.unknownCount > 0 && la.knownSum !== 0n) {
+            for (const [wid, c] of lb.unknownMap) {
+              rowMap.set(wid, modNorm((rowMap.get(wid) ?? 0n) + c * la.knownSum, p));
+            }
+          }
+          for (const [wid, c] of lc.unknownMap) {
+            rowMap.set(wid, modNorm((rowMap.get(wid) ?? 0n) - c, p));
+          }
+          for (const [wid, c] of Array.from(rowMap.entries())) {
+            if (c === 0n) rowMap.delete(wid);
+            else if (!colIdx.has(wid)) {
+              colIdx.set(wid, unknownCols.length);
+              unknownCols.push(wid);
+            }
+          }
+          if (rowMap.size === 0) {
+            if (rhs !== 0n) return false;
+            continue;
+          }
+          linRows.push({ coeffs: rowMap, rhs });
+        }
+
+        if (linRows.length > 0 && unknownCols.length > 0 && unknownCols.length <= 128) {
+          const ncols = unknownCols.length;
+          const mat: bigint[][] = linRows.map((r) => {
+            const arr = new Array<bigint>(ncols + 1).fill(0n);
+            for (const [wid, c] of r.coeffs) arr[colIdx.get(wid)!] = c;
+            arr[ncols] = r.rhs;
+            return arr;
+          });
+          let pivotRow = 0;
+          for (let col = 0; col < ncols && pivotRow < mat.length; col++) {
+            let sel = -1;
+            for (let r = pivotRow; r < mat.length; r++) {
+              if (mat[r][col] !== 0n) {
+                sel = r;
+                break;
+              }
+            }
+            if (sel === -1) continue;
+            [mat[pivotRow], mat[sel]] = [mat[sel], mat[pivotRow]];
+            const invP = modInv(mat[pivotRow][col], p);
+            for (let c = col; c <= ncols; c++) mat[pivotRow][c] = (mat[pivotRow][c] * invP) % p;
+            for (let r = 0; r < mat.length; r++) {
+              if (r !== pivotRow && mat[r][col] !== 0n) {
+                const f = mat[r][col];
+                for (let c = col; c <= ncols; c++) {
+                  mat[r][c] = modNorm(mat[r][c] - f * mat[pivotRow][c], p);
+                }
+              }
+            }
+            pivotRow++;
+          }
+          for (let r = 0; r < mat.length; r++) {
+            let nonZeroCol = -1;
+            let nonZeroCount = 0;
+            for (let c = 0; c < ncols; c++) {
+              if (mat[r][c] !== 0n) {
+                nonZeroCol = c;
+                nonZeroCount++;
+              }
+            }
+            if (nonZeroCount === 0 && mat[r][ncols] !== 0n) return false;
+            if (nonZeroCount === 1) {
+              const wid = unknownCols[nonZeroCol];
+              w[wid] = (mat[r][ncols] * modInv(mat[r][nonZeroCol], p)) % p;
+              known[wid] = 1;
+              progress = true;
+            }
+          }
+        }
+      }
+
+      if (!progress) break;
+    }
+    return true;
+  };
+
+  let remainingNodes = 64;
+  const search = (w: bigint[], known: Uint8Array): bigint[] | null => {
+    if (remainingNodes-- <= 0) return null;
+    if (!propagate(w, known)) return null;
+    if (checkR1csSatisfaction(r1cs, w).satisfied) return w;
+
+    // Solve univariate quadratic constraints `(a0 + a1*u)*(b0 + b1*u) = c0 + c1*u`
+    let branchWire = -1;
+    let branchRoots: bigint[] = [];
+    for (const con of r1cs.constraints) {
+      const la = analyzeLC(con.a, w, known);
+      const lb = analyzeLC(con.b, w, known);
+      const lc = analyzeLC(con.c, w, known);
+      if (la.unknownCount === 1 && lb.unknownCount === 1 && la.unknownWire === lb.unknownWire) {
+        if (lc.unknownCount > 1 || (lc.unknownCount === 1 && lc.unknownWire !== la.unknownWire)) continue;
+        const u = la.unknownWire;
+        const a0 = la.knownSum;
+        const a1 = la.unknownCoeff;
+        const b0 = lb.knownSum;
+        const b1 = lb.unknownCoeff;
+        const c0 = lc.knownSum;
+        const c1 = lc.unknownCount === 1 ? lc.unknownCoeff : 0n;
+        const A = modNorm(a1 * b1, p);
+        const B = modNorm(a0 * b1 + a1 * b0 - c1, p);
+        const C = modNorm(a0 * b0 - c0, p);
+        if (A === 0n) continue;
+        const disc = modNorm(B * B - 4n * A * C, p);
+        const rootD = modSqrtPrime(disc, p);
+        if (rootD === null) return null;
+        const inv2A = modInv(modNorm(2n * A, p), p);
+        const r1 = (modNorm(-B + rootD, p) * inv2A) % p;
+        const r2 = (modNorm(-B - rootD, p) * inv2A) % p;
+        const roots = r1 === r2 ? [r1] : r1 === 0n ? [r1, r2] : r2 === 0n ? [r2, r1] : [r1, r2];
+        branchWire = u;
+        branchRoots = roots;
+        break;
+      }
+    }
+
+    if (branchWire !== -1) {
+      for (const rv of branchRoots) {
+        const wNext = w.slice();
+        const kNext = known.slice();
+        wNext[branchWire] = rv;
+        kNext[branchWire] = 1;
+        const found = search(wNext, kNext);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    // Fallback: instantiate next free unknown wire at 0n
+    for (let u = 1; u < r1cs.nWires; u++) {
+      if (!known[u]) {
+        const wNext = w.slice();
+        const kNext = known.slice();
+        wNext[u] = 0n;
+        kNext[u] = 1;
+        const found = search(wNext, kNext);
+        if (found) return found;
+        break;
+      }
+    }
+    return null;
+  };
+
+  const forgedW = search(initW, initKnown);
+  if (forgedW) return { forged: true, witness: forgedW };
   return { forged: false };
 }

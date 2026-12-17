@@ -43,7 +43,8 @@ def run_miner(
     hotkey_name: str,
     axon_port: int,
     strategy: str,
-    min_validator_stake: float = 100.0,
+    min_validator_stake: float = 0.1,
+    require_validator_permit: bool = True,
 ):
     wallet = bt.wallet(name=wallet_name, hotkey=hotkey_name)
     subtensor = bt.subtensor(network=network)
@@ -60,19 +61,20 @@ def run_miner(
         if not caller_hotkey:
             return True, "Missing dendrite hotkey"
         with state_lock:
-            if caller_hotkey not in metagraph.hotkeys:
-                now = time.monotonic()
-                if now - last_sync_ts[0] >= METAGRAPH_SYNC_COOLDOWN_SECONDS:
-                    metagraph.sync(subtensor=subtensor)
-                    last_sync_ts[0] = now
+            # Round-4 Fix [MED-2]: Periodically refresh metagraph for ALL hotkeys (not only unknown ones)
+            # so stake changes and granted/revoked validator_permit are always reflected!
+            now = time.monotonic()
+            if now - last_sync_ts[0] >= METAGRAPH_SYNC_COOLDOWN_SECONDS:
+                metagraph.sync(subtensor=subtensor)
+                last_sync_ts[0] = now
             if caller_hotkey not in metagraph.hotkeys:
                 return True, f"Unregistered caller hotkey: {caller_hotkey}"
             uid = metagraph.hotkeys.index(caller_hotkey)
             has_permit = bool(metagraph.validator_permit[uid])
             stake = float(metagraph.S[uid])
-        # Require explicit validator_permit (and minimum stake threshold) — blocks 1-rao rival miner theft!
-        if not has_permit or stake < min_validator_stake:
-            return True, f"Caller UID {uid} lacks validator_permit or min stake ({stake} < {min_validator_stake})"
+        # Require explicit validator_permit (configurable on newly spawned testnets) + min stake threshold
+        if (require_validator_permit and not has_permit) or stake < min_validator_stake:
+            return True, f"Caller UID {uid} lacks validator_permit ({has_permit}) or min stake ({stake} < {min_validator_stake})"
         return False, "Authorized validator"
 
     def blacklist_commit(synapse: ProofCraftCommitSynapse) -> Tuple[bool, str]:
@@ -155,5 +157,30 @@ if __name__ == "__main__":
     parser.add_argument("--wallet.hotkey", dest="hotkey_name", default="miner")
     parser.add_argument("--axon.port", dest="axon_port", type=int, default=8091)
     parser.add_argument("--strategy", default="honest-optimal")
+    parser.add_argument(
+        "--min-validator-stake",
+        dest="min_validator_stake",
+        type=float,
+        default=None,
+        help="Minimum validator stake in TAO (defaults to 0.1 on testnet, 100.0 on finney mainnet)",
+    )
+    parser.add_argument(
+        "--allow-testnet-no-permit",
+        dest="allow_testnet_no_permit",
+        action="store_true",
+        help="Allow testnet validators with >= min_validator_stake before first tempo sets validator_permit",
+    )
     args = parser.parse_args()
-    run_miner(args.netuid, args.network, args.wallet_name, args.hotkey_name, args.axon_port, args.strategy)
+    default_min_stake = 0.1 if args.network == "test" else 100.0
+    min_stake = args.min_validator_stake if args.min_validator_stake is not None else default_min_stake
+    require_permit = not (args.allow_testnet_no_permit and args.network == "test")
+    run_miner(
+        args.netuid,
+        args.network,
+        args.wallet_name,
+        args.hotkey_name,
+        args.axon_port,
+        args.strategy,
+        min_validator_stake=min_stake,
+        require_validator_permit=require_permit,
+    )

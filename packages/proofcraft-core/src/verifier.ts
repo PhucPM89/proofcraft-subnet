@@ -152,7 +152,11 @@ export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
 }
 
 function stripCircomComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  // Round-4 Fix [MED-1]: Also strip double-quoted string literals so `log("{")` cannot desync brace matching!
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/"(?:\\.|[^"\\])*"/g, '""');
 }
 
 function hasForbiddenIncludeOrAssert(source: string): 'INCLUDE' | 'ASSERT' | null {
@@ -197,12 +201,17 @@ function hasUnverifiedUnconstrainedArrow(source: string): boolean {
   const mainBody = extractMainTemplateBody(stripped);
   if (!mainBody) return /<--/.test(stripped);
 
+  // Round-4 Fix [MED-1]: Reject ANY `<--` occurring outside `mainBody` (in helper/sub-templates)
+  // so a sub-template cannot shadow a Main `signal input` name with an unconstrained `var`!
+  const outsideMain = stripped.replace(mainBody, '');
+  if (/<--/.test(outsideMain)) return true;
+
   const declaredInputs = new Set<string>();
   for (const im of mainBody.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
     declaredInputs.add(im[1]);
   }
 
-  const matches = stripped.matchAll(/<--([^;]+);/g);
+  const matches = mainBody.matchAll(/<--([^;]+);/g);
   for (const m of matches) {
     const rhs = m[1].trim();
     const bitMatch = rhs.match(/^\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*>>\s*[A-Za-z0-9_]+\s*\)\s*&\s*1$/);
@@ -650,24 +659,24 @@ export async function verifyCircuitSubmission(
     const symMap = fs.existsSync(symPath) ? parseSymWireMap(fs.readFileSync(symPath, 'utf8')) : new Map<string, number>();
 
     // Tier 2C: Randomized Asymmetric Out-of-Domain Soundness Probe + Direct Algebraic R1CS Solver!
-    // Red-Team v2.5 Fix [C2]: NEVER trusts a WASM throw (`trapArr[1 - ok]` / `1 \ ok`) as proof of R1CS
-    // unsatisfiability — maps exact `.sym` input wire IDs and runs iterative constraint propagation over F_{BN254}
-    // regardless of dummy intermediate wires or reordered `signal input` declarations!
+    // Red-Team v2.6 Fix [CRIT-1 & CRIT-2]: NEVER trust EITHER a WASM throw OR an honest WASM witness
+    // failing satisfaction as proof of R1CS unsatisfiability — ALWAYS run direct algebraic R1CS synthesis
+    // (linear propagation + dense RREF + univariate quadratic root branching) whenever `!satBad.satisfied`!
     let outOfDomainBoundaryRejected = true;
     for (let bIdx = 0; bIdx < badInputs.length; bIdx++) {
       const res = workerRun.results[spec.testVectors.length + bIdx];
+      let badAccepted = false;
       if (res && res.ok && res.witness) {
         const satBad = checkR1csSatisfaction(r1cs, res.witness.map((v) => BigInt(v)));
-        if (satBad.satisfied) {
-          outOfDomainBoundaryRejected = false;
-          break;
-        }
-      } else {
+        if (satBad.satisfied) badAccepted = true;
+      }
+      if (!badAccepted) {
         const algForge = trySynthesizeOutOfDomainWitness(r1cs, symMap, badInputs[bIdx]);
-        if (algForge.forged) {
-          outOfDomainBoundaryRejected = false;
-          break;
-        }
+        if (algForge.forged) badAccepted = true;
+      }
+      if (badAccepted) {
+        outOfDomainBoundaryRejected = false;
+        break;
       }
     }
 
