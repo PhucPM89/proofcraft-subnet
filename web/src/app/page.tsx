@@ -193,21 +193,10 @@ export default function ProofCraftDashboard() {
   };
 
   const injectCustomExploit = () => {
+    const ghostPreset = currentFamily.strategies.find((s) => s.id === 'cheat-ghost-wire');
     const customGhost =
-      currentFamily.family === 'horner-poly'
-        ? [
-            'pragma circom 2.1.6;',
-            '// Live Judge Custom Exploit: Ghost-Wire <-- with Decoy Input Square',
-            'template Main() {',
-            '    signal input x;',
-            '    signal output y;',
-            '    signal ghost <-- 12345;',
-            '    signal decoy <== x * x;',
-            '    y <== ghost + 0 * decoy;',
-            '}',
-            'component main = Main();',
-          ].join('\n')
-        : editorSource.replace('<==', '<--');
+      ghostPreset?.circomSource ||
+      editorSource.replace('<==', '<--');
     setEditorSource(customGhost);
     void runLiveCircomVerify(customGhost);
   };
@@ -810,6 +799,8 @@ export default function ProofCraftDashboard() {
                   </div>
                 </div>
                 <textarea
+                  id="circom-editor"
+                  name="circomSource"
                   value={editorSource}
                   onChange={(e) => setEditorSource(e.target.value)}
                   spellCheck={false}
