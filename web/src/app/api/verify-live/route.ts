@@ -13,7 +13,17 @@ const ALLOWED_FAMILIES = new Set<CircuitFamily>([
   'conditional-mux',
 ]);
 
+let inFlightVerifications = 0;
+const MAX_CONCURRENT_VERIFICATIONS = 3;
+
 export async function POST(request: Request) {
+  if (inFlightVerifications >= MAX_CONCURRENT_VERIFICATIONS) {
+    return NextResponse.json(
+      { liveCompiled: false, error: 'Live Circom2 verifier busy — retry in 2 seconds' },
+      { status: 429 }
+    );
+  }
+  inFlightVerifications++;
   try {
     const body = (await request.json()) as {
       family?: string;
@@ -58,5 +68,7 @@ export async function POST(request: Request) {
       },
       { status: 500 }
     );
+  } finally {
+    inFlightVerifications = Math.max(0, inFlightVerifications - 1);
   }
 }

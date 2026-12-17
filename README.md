@@ -5,7 +5,7 @@
 
 [![Live Finney Testnet](https://img.shields.io/badge/Bittensor_Finney_Testnet-NetUID_734_(Live_Weights)-00d4ff?style=for-the-badge)](https://proofcraft-tao.vercel.app)
 [![Subtensor EVM Chain 945](https://img.shields.io/badge/Subtensor_EVM_945-5%2F5_ZK_Epochs_Attested-10b981?style=for-the-badge)](https://proofcraft-tao.vercel.app)
-[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-24%2F24_PASS_(BN254_Jacobian_+_Bit--Exact_Yuma)-10b981?style=for-the-badge)](#adversarial-verification-suite)
+[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-30%2F30_PASS_(BN254_Jacobian_+_Worker_Sandbox)-10b981?style=for-the-badge)](#adversarial-verification-suite)
 
 - **Live Web Arena & Real Serverless `circom2` Playground:** https://proofcraft-tao.vercel.app *(edit any `.circom` circuit live in the browser — `POST /api/verify-live` compiles it with `circom2 2.2.3` and attacks it with fresh ephemeral Schwartz-Zippel private test vectors `< 2^-240`!)*
 - **Live Bittensor Finney Testnet `NetUID`:** **`734`** (`wss://test.finney.opentensor.ai:443`) — Live Serving Miner Axon (`port 8091`) + Live On-Chain Weights (`UID 0 → UID 1: 65,535`, tx `0xbd6157b5...969f808`)
@@ -42,15 +42,15 @@ Every ZK-Rollup, Privacy Pool, and zkML protocol pays cloud GPU prover costs lin
 
 ---
 
-## 3. Architecture & 6-Gate Adversarial Soundness Verifier
+## 3. Architecture & 7-Gate Adversarial Soundness Verifier
 
 ```mermaid
 flowchart LR
   V["Validator (UID 0)"] -->|"Phase A: Procedural BN254 Circom Spec"| M["Miners (Commit SHA-256)"]
-  M -->|"Phase B: Reveal .circom + Salt"| C["circom2 2.2.3 Binary R1CS Engine"]
-  C --> T1["Tier 1: 16 Hidden BN254 Vectors"]
-  T1 --> T2["Tier 2A-2D: Strict <--, I/O Graph, Poisoned Output, Domain Bounds, Ghost-Wire Swap"]
-  T2 --> T3["Tier 3: Union-Find Anti-Sybil (AST + R1CS Topology) -> 1/k^2 Penalty"]
+  M -->|"Phase B: Reveal .circom + Salt"| C["circom2 2.2.3 Binary R1CS Engine + Worker Sandbox"]
+  C --> T1["Tier 1: 16 Secret Ephemeral Schwartz-Zippel Vectors"]
+  T1 --> T2["Tier 2A-2E: Strict <--/-->, No assert/include, I/O Graph, Multi-Witness Poison, Random Domain Bounds, Ghost-Wire Splice, BN254 Jacobian RREF"]
+  T2 --> T3["Tier 3: Scale-Invariant Union-Find Anti-Sybil (AST + R1CS Topology) -> 1/k^2 Penalty"]
   T3 -->|"u16 EMA Weights"| BT["Bittensor Subtensor (NetUID 734)"]
   T3 -->|"EIP-712 Receipt"| EVM["ProofCraftBountyHub (Chain 945: 80% Miner / 10% Val / 10% dTAO Buyback)"]
 ```
@@ -66,12 +66,12 @@ flowchart LR
 
 ---
 
-## 4. Adversarial Verification Suite (`20 / 20 PASS`)
-- **Core Subnet Engine (`packages/proofcraft-core` — 12/12 PASS):**
+## 4. Adversarial Verification Suite (`30 / 30 PASS`)
+- **Core Subnet Engine (`packages/proofcraft-core` — 22/22 PASS):**
   ```bash
   cd packages/proofcraft-core && npm install && npm test
   ```
-  Proves: 5-family `circom2` optimization, direct `<--` slashing, **Ghost-Wire `<--` + decoy `x*x` bypass slashing (Tier-2D Output-Component Splice)**, range/boolean boundary stripping slashing, Phase-A/B frontrunning rejection, **Dead-Var 0-constraint Sybil Union-Find clustering**, strictly negative `1/k²` Sybil ROI (`0.0% Sybil Capture`), and EMA Yuma weight convergence.
+  Proves: 5-family `circom2` optimization, direct `<--`/`-->` slashing, zero-constraint `assert()` slashing, comment-split `include/**/` sandbox block, isolated `worker_threads` infinite `while()` WASM termination, **Tier-2E BN254 Jacobian Nullspace `w+δ` auto-forgery**, randomized asymmetric Tier-2C bounds, **Scale-Invariant R1CS Union-Find Anti-Sybil** defeating `(k*A)*B === k*C` scalar rescaling, bit-exact Yuma u16 weights, and pre-cap R1CS OOM protection.
 - **Subtensor EVM Bounty Hub (`contracts/` — 8/8 PASS):**
   ```bash
   cd contracts && npm install && npm test

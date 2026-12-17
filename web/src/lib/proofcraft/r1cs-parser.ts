@@ -60,10 +60,26 @@ function readU64LE(buf: Uint8Array, offset: number): bigint {
   return lo | (hi << 32n);
 }
 
+export interface ParseR1csLimits {
+  maxFileBytes?: number;
+  maxConstraints?: number;
+  maxWires?: number;
+  maxTermsPerLC?: number;
+}
+
 /**
- * Parses a standard iden3 binary `.r1cs` file (version 1).
+ * Parses a standard iden3 binary `.r1cs` file (version 1) with strict pre-allocation
+ * header & bounds checks (defeats OOM & dense RREF CPU bombs BEFORE allocating constraints).
  */
-export function parseR1csBinary(raw: Uint8Array): ParsedR1cs {
+export function parseR1csBinary(raw: Uint8Array, limits: ParseR1csLimits = {}): ParsedR1cs {
+  const maxFileBytes = limits.maxFileBytes ?? 2_000_000;
+  const maxConstraints = limits.maxConstraints ?? 256;
+  const maxWires = limits.maxWires ?? 512;
+  const maxTermsPerLC = limits.maxTermsPerLC ?? 1024;
+
+  if (raw.length < 12 || raw.length > maxFileBytes) {
+    throw new Error(`R1CS_SIZE_LIMIT_EXCEEDED (${raw.length} bytes)`);
+  }
   const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
   if (magic !== 'r1cs') {
     throw new Error(`Invalid R1CS magic header: ${magic}`);
@@ -73,23 +89,32 @@ export function parseR1csBinary(raw: Uint8Array): ParsedR1cs {
     throw new Error(`Unsupported R1CS version: ${version}`);
   }
   const nSections = readU32LE(raw, 8);
+  if (nSections > 16) {
+    throw new Error(`Too many R1CS sections: ${nSections}`);
+  }
   let pos = 12;
 
   const sections = new Map<number, { offset: number; size: number }>();
   for (let i = 0; i < nSections; i++) {
+    if (pos + 12 > raw.length) throw new Error('Truncated R1CS section header');
     const sType = readU32LE(raw, pos);
-    const sSize = Number(readU64LE(raw, pos + 4));
+    const sSizeBig = readU64LE(raw, pos + 4);
     pos += 12;
+    if (sSizeBig > BigInt(raw.length - pos)) throw new Error('R1CS section exceeds file bounds');
+    const sSize = Number(sSizeBig);
     sections.set(sType, { offset: pos, size: sSize });
     pos += sSize;
   }
 
-  // Section 1: Header
+  // Section 1: Header (parsed & checked BEFORE allocating any constraints!)
   const headerSec = sections.get(1);
-  if (!headerSec) throw new Error('R1CS missing header section (1)');
+  if (!headerSec || headerSec.size < 36) throw new Error('R1CS missing or truncated header section (1)');
   let hPos = headerSec.offset;
   const fieldBytes = readU32LE(raw, hPos);
   hPos += 4;
+  if (fieldBytes !== 32 || hPos + fieldBytes + 28 > headerSec.offset + headerSec.size) {
+    throw new Error(`Unsupported R1CS fieldBytes: ${fieldBytes}`);
+  }
   const prime = readBigIntLE(raw, hPos, fieldBytes);
   hPos += fieldBytes;
   const nWires = readU32LE(raw, hPos); hPos += 4;
@@ -99,14 +124,24 @@ export function parseR1csBinary(raw: Uint8Array): ParsedR1cs {
   const nLabels = readU64LE(raw, hPos); hPos += 8;
   const mConstraints = readU32LE(raw, hPos);
 
+  if (mConstraints > maxConstraints || nWires > maxWires) {
+    throw new Error(
+      `R1CS_COMPLEXITY_LIMIT_EXCEEDED (${mConstraints} constraints / ${nWires} wires > ${maxConstraints}/${maxWires})`
+    );
+  }
+
   // Section 2: Constraints
   const constraints: R1csConstraint[] = [];
   const conSec = sections.get(2);
   if (conSec && mConstraints > 0) {
     let cPos = conSec.offset;
+    const cEnd = conSec.offset + conSec.size;
     const readLC = (): R1csTerm[] => {
+      if (cPos + 4 > cEnd) throw new Error('Truncated R1CS linear combination');
       const nTerms = readU32LE(raw, cPos);
       cPos += 4;
+      if (nTerms > maxTermsPerLC) throw new Error(`R1CS LC term cap exceeded (${nTerms})`);
+      if (cPos + nTerms * (4 + fieldBytes) > cEnd) throw new Error('Truncated R1CS terms');
       const terms: R1csTerm[] = [];
       for (let t = 0; t < nTerms; t++) {
         const wireId = readU32LE(raw, cPos);

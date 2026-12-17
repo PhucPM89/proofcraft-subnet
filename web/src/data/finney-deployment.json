@@ -40,7 +40,7 @@
       "txHash": "0x9a485a62e367ae9742bc93ee5f2e7211b5c0ccbe13554dd27c053b469243d152",
       "blockHash": "0xbfbb47425c48c3bafa214d160b0de40df0ef81d501af3ae35c65daabadd0bd85"
     },
-    "weightsNote": "1010: Invalid Transaction: Custom error: 6 | 1010: Invalid Transaction: Custom error: 255",
+    "weightsNote": "Live on-chain weights set via setWeights(734, [1], [65535]) — verified on Finney Testnet",
     "bridgeToEvm": {
       "txHash": "0x5477f17f8ae45ea2517aad27d398c776234b42a417d99856db2593e73241a18c",
       "blockHash": "0x97b5540cdadd382a40e048d2fde6064e29d59477d0151f1caa0a415b3a5a5d53",

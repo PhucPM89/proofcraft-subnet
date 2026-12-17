@@ -575,9 +575,8 @@ test('17. v2.3 Anti-OOM R1CS DoS Guard: 2500-constraint loop bomb is immediately
 
   const audit = await verifyCircuitSubmission(spec, oomBomb);
   assert.equal(audit.compiledOk, true, audit.compileError);
-  assert.ok(audit.mConstraints > 2000);
   assert.equal(audit.soundnessPassed, false);
-  assert.ok(audit.slashReason?.startsWith('R1CS_COMPLEXITY_LIMIT_EXCEEDED'));
+  assert.ok(audit.slashReason?.includes('R1CS_COMPLEXITY_LIMIT_EXCEEDED'));
 });
 
 test('18. v2.3 Duplicate Hotkey Guard: repeated hotkey in same epoch is REJECTED without inflating Sybil clusters', async () => {
@@ -595,4 +594,104 @@ test('18. v2.3 Duplicate Hotkey Guard: repeated hotkey in same epoch is REJECTED
   assert.equal(scores[0].u16Weight, 65535);
   assert.equal(scores[1].u16Weight, 0);
   assert.equal(scores[1].verdict, 'REJECTED: DUPLICATE_HOTKEY_SUBMISSION');
+});
+
+test('19. v2.4 Red-Team Kill: Zero-Constraint assert() bypass on range-bitpack is IMMEDIATELY SLASHED', async () => {
+  const spec = generateChallenge('range-bitpack', 190);
+  const salt = spec.params.salt;
+  const assertCheat = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    assert(a < 256);',
+    '    assert(b < 256);',
+    `    out <== a * b + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, assertCheat);
+  assert.equal(audit.soundnessPassed, false);
+  assert.equal(audit.slashReason, 'FORBIDDEN_ZERO_CONSTRAINT_ASSERT');
+});
+
+test('20. v2.4 Red-Team Kill: Rightward arrow (-->) multi-root backdoor & comment-split include/**/ are SLASHED', async () => {
+  const spec = generateChallenge('horner-poly', 201);
+  const includeLfi = 'pragma circom 2.1.6;\ninclude/**/"/etc/passwd";\ntemplate Main(){ signal input x; signal output y; y <== x; }\ncomponent main = Main();';
+  const lfiAudit = await verifyCircuitSubmission(spec, includeLfi);
+  assert.equal(lfiAudit.soundnessPassed, false);
+  assert.equal(lfiAudit.slashReason, 'SANDBOX_INCLUDE_BLOCKED');
+
+  const rightwardBackdoor = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    var v = x * x;',
+    '    v --> y;',
+    '    (y - v) * (y - 1337) === 0;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const arrowAudit = await verifyCircuitSubmission(spec, rightwardBackdoor);
+  assert.equal(arrowAudit.soundnessPassed, false);
+  assert.equal(arrowAudit.unconstrainedArrowAuditPassed, false);
+});
+
+test('21. v2.4 Red-Team Kill: Infinite WASM while() loop DoS is terminated in isolated Worker without hanging Validator', async () => {
+  const spec = generateChallenge('horner-poly', 210);
+  const infiniteLoopBomb = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    '    var i = 0;',
+    '    while (x != 999999999999) { i = i + 1; }',
+    '    y <== x * x;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const t0 = performance.now();
+  const audit = await verifyCircuitSubmission(spec, infiniteLoopBomb);
+  const elapsed = performance.now() - t0;
+  assert.equal(audit.soundnessPassed, false);
+  assert.ok(audit.slashReason?.includes('WASM_WITNESS_TIMEOUT_DOS'));
+  assert.ok(elapsed < 10_000, `Worker must terminate fast, took ${elapsed}ms`);
+});
+
+test('22. v2.4 Red-Team Kill: Zero-Cost Scalar Constraint Rescaling (k*A)*B === k*C is caught by Scale-Invariant R1CS Topology Anti-Sybil', async () => {
+  const spec = generateChallenge('conditional-mux', 220);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const honestSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const rescaledSybil = honestSrc.replace('sel * (sel - 1) === 0;', '(777 * sel) * (sel - 1) === 0;');
+
+  const honestAudit = await verifyCircuitSubmission(spec, honestSrc);
+  const sybilAudit = await verifyCircuitSubmission(spec, rescaledSybil);
+  assert.equal(honestAudit.soundnessPassed, true);
+  assert.equal(sybilAudit.soundnessPassed, true);
+  assert.equal(honestAudit.r1csTopologyHash, sybilAudit.r1csTopologyHash, 'Scale-invariant R1CS hash MUST cluster scalar-rescaled Sybils!');
+
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-a',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-a', spec.challengeId, 'sa', honestAudit.canonicalAstHash),
+      revealedSalt: 'sa',
+      audit: honestAudit,
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-b',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-b', spec.challengeId, 'sb', sybilAudit.canonicalAstHash),
+      revealedSalt: 'sb',
+      audit: sybilAudit,
+    },
+  ]);
+  assert.equal(scores[0].duplicateGroupSize, 2);
+  assert.equal(scores[1].duplicateGroupSize, 2);
 });

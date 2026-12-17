@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import { Worker } from 'node:worker_threads';
 import { promisify } from 'node:util';
 import type { ChallengeSpec } from './generator';
 import {
@@ -81,15 +81,24 @@ export function computeCanonicalAstHash(circomSource: string): string {
 
 export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
   const wireDeg = new Int32Array(r1cs.nWires);
+  for (const c of r1cs.constraints) {
+    for (const t of c.a) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
+    for (const t of c.b) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
+    for (const t of c.c) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
+  }
+  const lcRoleSig = (terms: { wireId: number }[]) =>
+    terms
+      .map((t) => (t.wireId === 0 ? 'C' : `${t.wireId <= r1cs.nPubOut ? 'O' : t.wireId <= r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn ? 'I' : 'M'}${wireDeg[t.wireId]}`))
+      .sort()
+      .join('.');
   const sigs = r1cs.constraints
     .map((c) => {
-      const aCoeffs = c.a.map((t) => t.coeff.toString(16)).sort().join('.');
-      const bCoeffs = c.b.map((t) => t.coeff.toString(16)).sort().join('.');
-      const cCoeffs = c.c.map((t) => t.coeff.toString(16)).sort().join('.');
-      for (const t of c.a) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-      for (const t of c.b) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-      for (const t of c.c) if (t.wireId > 0 && t.wireId < r1cs.nWires) wireDeg[t.wireId]++;
-      return `${c.a.length}:${c.b.length}:${c.c.length}|${aCoeffs}|${bCoeffs}|${cCoeffs}`;
+      const aSig = lcRoleSig(c.a);
+      const bSig = lcRoleSig(c.b);
+      const cSig = lcRoleSig(c.c);
+      const ab = aSig <= bSig ? `${aSig}|${bSig}` : `${bSig}|${aSig}`;
+      const [l1, l2] = c.a.length <= c.b.length ? [c.a.length, c.b.length] : [c.b.length, c.a.length];
+      return `${l1}:${l2}:${c.c.length}|${ab}|${cSig}`;
     })
     .sort()
     .join(';');
@@ -98,14 +107,113 @@ export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
   return crypto.createHash('sha256').update(summary).digest('hex');
 }
 
+function stripCircomComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+}
+
+function hasForbiddenIncludeOrAssert(source: string): 'INCLUDE' | 'ASSERT' | null {
+  const stripped = stripCircomComments(source);
+  if (/\binclude\b/.test(stripped)) return 'INCLUDE';
+  if (/\bassert\s*\(/.test(stripped)) return 'ASSERT';
+  return null;
+}
+
 function hasUnverifiedUnconstrainedArrow(source: string): boolean {
-  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const stripped = stripCircomComments(source);
+  if (/-->/.test(stripped)) return true;
+  const declaredInputs = new Set<string>();
+  for (const im of stripped.matchAll(/\bsignal\s+input\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+    declaredInputs.add(im[1]);
+  }
   const matches = stripped.matchAll(/<--([^;]+);/g);
   for (const m of matches) {
     const rhs = m[1].trim();
-    if (!/^\(\s*[A-Za-z_][A-Za-z0-9_]*\s*>>\s*[A-Za-z0-9_]+\s*\)\s*&\s*1$/.test(rhs)) return true;
+    const bitMatch = rhs.match(/^\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*>>\s*[A-Za-z0-9_]+\s*\)\s*&\s*1$/);
+    if (!bitMatch || !declaredInputs.has(bitMatch[1])) return true;
   }
   return false;
+}
+
+function sanitizeCompileError(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .filter((line) => !/[A-Za-z]:\\|\/etc\/|\/proc\/|\/tmp\/|node_modules/i.test(line))
+    .slice(0, 12)
+    .join('\n')
+    .slice(0, 600);
+}
+
+async function evaluateWitnessesInIsolatedWorker(
+  wcCode: string,
+  wasmBytes: Buffer,
+  inputBatch: Record<string, string | string[]>[],
+  timeoutMs = 2500
+): Promise<{ timedOut: boolean; results: Array<{ ok: boolean; witness?: string[]; ms: number }> }> {
+  const workerScript = `
+    const { parentPort, workerData } = require('node:worker_threads');
+    const vm = require('node:vm');
+    (async () => {
+      const wcModule = { exports: {} };
+      const sandbox = vm.createContext({
+        module: wcModule,
+        exports: wcModule.exports,
+        WebAssembly,
+        BigInt,
+        Uint8Array,
+        Uint32Array,
+        Int32Array,
+        DataView,
+        ArrayBuffer,
+        Buffer,
+        TextDecoder,
+        Error,
+        TypeError,
+        RangeError,
+        Promise,
+      }, { codeGeneration: { strings: false, wasm: true } });
+      vm.runInContext(workerData.wcCode, sandbox, { timeout: 1500 });
+      const builder = wcModule.exports;
+      const wc = await builder(Buffer.from(workerData.wasmBytes));
+      const results = [];
+      for (const inp of workerData.inputBatch) {
+        const t0 = performance.now();
+        try {
+          const w = await wc.calculateWitness(inp, false);
+          results.push({ ok: true, witness: Array.from(w, (v) => BigInt(v).toString()), ms: performance.now() - t0 });
+        } catch {
+          results.push({ ok: false, ms: performance.now() - t0 });
+        }
+      }
+      parentPort.postMessage({ results });
+    })().catch((err) => {
+      parentPort.postMessage({ error: String(err && err.message || err) });
+    });
+  `;
+  return new Promise((resolve) => {
+    let settled = false;
+    const worker = new Worker(workerScript, {
+      eval: true,
+      workerData: { wcCode, wasmBytes: Uint8Array.from(wasmBytes), inputBatch },
+      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32 },
+    });
+    const finish = (timedOut: boolean, results: Array<{ ok: boolean; witness?: string[]; ms: number }>) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      worker.terminate().catch(() => {});
+      resolve({ timedOut, results });
+    };
+    const timer = setTimeout(() => finish(true, []), timeoutMs);
+    worker.on('message', (msg: { results?: Array<{ ok: boolean; witness?: string[]; ms: number }> }) => finish(false, msg.results ?? []));
+    worker.on('error', () => finish(false, []));
+    worker.on('exit', (code) => { if (!settled) finish(code !== 0, []); });
+  });
+}
+
+function randomOutOfRangeBigInt(minVal: bigint, maxVal: bigint): bigint {
+  const span = maxVal - minVal + 1n;
+  const rnd = BigInt('0x' + crypto.randomBytes(16).toString('hex'));
+  return minVal + (rnd % span);
 }
 
 function checkInputOutputR1csConnectivity(r1cs: ParsedR1cs): boolean {
@@ -170,12 +278,15 @@ export async function verifyCircuitLive(
   circomSource: string
 ): Promise<LiveSoundnessReport> {
   const canonicalAstHash = computeCanonicalAstHash(circomSource);
-  // Sandbox safety guard: block filesystem `include` directives in public playground
-  if (/\binclude\s+["']/.test(circomSource)) {
+  const forbidden = hasForbiddenIncludeOrAssert(circomSource);
+  if (forbidden) {
     return {
       compiledOk: false,
       compileMs: 0,
-      compileError: 'SANDBOX_POLICY: include directives are disabled in public live verifier',
+      compileError:
+        forbidden === 'INCLUDE'
+          ? 'SANDBOX_POLICY: include directives are strictly forbidden in public live verifier'
+          : 'SOUNDNESS_POLICY: non-constraint assert() is forbidden (emits 0 R1CS constraints)',
       mConstraints: 0,
       nWires: 0,
       nPubOut: 0,
@@ -192,7 +303,7 @@ export async function verifyCircuitLive(
       jacobianOutputUniquenessPassed: false,
       jacobianFreeOutputDof: 0,
       jacobianTangentForgeryFound: false,
-      slashReason: 'SANDBOX_INCLUDE_BLOCKED',
+      slashReason: forbidden === 'INCLUDE' ? 'SANDBOX_INCLUDE_BLOCKED' : 'FORBIDDEN_ZERO_CONSTRAINT_ASSERT',
       canonicalAstHash,
       r1csTopologyHash: '',
       witnessAvgMs: 0,
@@ -213,10 +324,11 @@ export async function verifyCircuitLive(
         windowsHide: true,
       });
     } catch (err) {
+      const rawErr = (err as { stderr?: string; message?: string }).stderr || (err as Error).message;
       return {
         compiledOk: false,
         compileMs: Math.round(performance.now() - t0),
-        compileError: (err as { stderr?: string; message?: string }).stderr || (err as Error).message,
+        compileError: sanitizeCompileError(rawErr),
         mConstraints: 0,
         nWires: 0,
         nPubOut: 0,
@@ -243,16 +355,20 @@ export async function verifyCircuitLive(
     }
     const compileMs = Math.round(performance.now() - t0);
 
-    const r1cs = parseR1csBinary(fs.readFileSync(path.join(workDir, 'circuit.r1cs')));
-    const MAX_ALLOWED_R1CS = 2000;
-    const MAX_ALLOWED_WIRES = 2000;
-    if (r1cs.mConstraints > MAX_ALLOWED_R1CS || r1cs.nWires > MAX_ALLOWED_WIRES) {
+    let r1cs: ParsedR1cs;
+    try {
+      r1cs = parseR1csBinary(fs.readFileSync(path.join(workDir, 'circuit.r1cs')), {
+        maxConstraints: 256,
+        maxWires: 512,
+        maxFileBytes: 2_000_000,
+      });
+    } catch (parseErr) {
       return {
         compiledOk: true,
         compileMs,
-        mConstraints: r1cs.mConstraints,
-        nWires: r1cs.nWires,
-        nPubOut: r1cs.nPubOut,
+        mConstraints: 0,
+        nWires: 0,
+        nPubOut: 0,
         completenessPassed: false,
         vectorsTested: 0,
         vectorsPassed: 0,
@@ -266,7 +382,7 @@ export async function verifyCircuitLive(
         jacobianOutputUniquenessPassed: false,
         jacobianFreeOutputDof: 0,
         jacobianTangentForgeryFound: false,
-        slashReason: `R1CS_COMPLEXITY_LIMIT_EXCEEDED (${r1cs.mConstraints} constraints / ${r1cs.nWires} wires > ${MAX_ALLOWED_R1CS})`,
+        slashReason: (parseErr as Error).message || 'R1CS_COMPLEXITY_LIMIT_EXCEEDED',
         canonicalAstHash,
         r1csTopologyHash: '',
         witnessAvgMs: 0,
@@ -277,47 +393,69 @@ export async function verifyCircuitLive(
     const r1csTopologyHash = computeR1csTopologyHash(r1cs);
     const wasmBytes = fs.readFileSync(path.join(workDir, 'circuit_js', 'circuit.wasm'));
     const wcCode = fs.readFileSync(path.join(workDir, 'circuit_js', 'witness_calculator.js'), 'utf8');
-    const wcModule: { exports: unknown } = { exports: {} };
-    // Execute generated witness_calculator inside an isolated VM context (NO process, fs, require, or global env!)
-    const sandbox = vm.createContext({
-      module: wcModule,
-      exports: wcModule.exports,
-      WebAssembly,
-      BigInt,
-      Uint8Array,
-      Uint32Array,
-      Int32Array,
-      DataView,
-      ArrayBuffer,
-      Buffer,
-      TextDecoder,
-      Error,
-      TypeError,
-      RangeError,
-      Promise,
-    });
-    vm.runInContext(wcCode, sandbox, { timeout: 2000 });
-    const builder = wcModule.exports as (wasm: Buffer) => Promise<{
-      calculateWitness: (inputs: Record<string, string | string[]>, sanity: boolean) => Promise<bigint[]>;
-    }>;
-    const wc = await builder(wasmBytes);
+
+    const honestInputs = spec.testVectors.map((tv) => parseInputRecord(tv.inputs));
+    const badInputs: Record<string, string | string[]>[] = [];
+    if (spec.family === 'range-bitpack') {
+      const pMinus1 = (BN254_PRIME - 1n).toString();
+      badInputs.push(
+        { a: '256', b: '1' },
+        { a: '1', b: '256' },
+        { a: pMinus1, b: '1' },
+        { a: '1', b: pMinus1 },
+        { a: '65536', b: '0' },
+        { a: randomOutOfRangeBigInt(257n, 1_000_000_000n).toString(), b: '7' },
+        { a: '7', b: randomOutOfRangeBigInt(257n, 1_000_000_000n).toString() }
+      );
+    } else if (spec.family === 'conditional-mux') {
+      const lanes = spec.params.lanes as number;
+      const randSel = randomOutOfRangeBigInt(3n, 1_000_000n).toString();
+      for (const badSel of ['2', (BN254_PRIME - 1n).toString(), randSel]) {
+        badInputs.push({ sel: badSel, a: Array(lanes).fill('1'), b: Array(lanes).fill('2') });
+      }
+    }
+
+    const workerRun = await evaluateWitnessesInIsolatedWorker(wcCode, wasmBytes, [...honestInputs, ...badInputs], 2500);
+    if (workerRun.timedOut) {
+      return {
+        compiledOk: true,
+        compileMs,
+        mConstraints: r1cs.mConstraints,
+        nWires: r1cs.nWires,
+        nPubOut: r1cs.nPubOut,
+        completenessPassed: false,
+        vectorsTested: spec.testVectors.length,
+        vectorsPassed: 0,
+        soundnessPassed: false,
+        unconstrainedOutputWires: [],
+        poisonedOutputAttackRejected: false,
+        outOfDomainBoundaryRejected: false,
+        unconstrainedArrowAuditPassed: false,
+        crossVectorSwapAttackRejected: false,
+        inputOutputGraphConnected: false,
+        jacobianOutputUniquenessPassed: false,
+        jacobianFreeOutputDof: 0,
+        jacobianTangentForgeryFound: false,
+        slashReason: 'WASM_WITNESS_TIMEOUT_DOS (killed at 2500ms)',
+        canonicalAstHash,
+        r1csTopologyHash,
+        witnessAvgMs: 2500,
+        vectorEntropyMode: spec.vectorEntropyMode,
+        schwartzZippelBound: spec.schwartzZippelBound,
+      };
+    }
 
     let vectorsPassed = 0;
     let totalWitnessMs = 0;
     const honestWitnesses: bigint[][] = [];
 
-    for (const tv of spec.testVectors) {
-      const inputs = parseInputRecord(tv.inputs);
-      const tw0 = performance.now();
-      let witnessRaw: bigint[];
-      try {
-        witnessRaw = (await wc.calculateWitness(inputs, false)) as bigint[];
-      } catch {
-        continue;
-      }
-      totalWitnessMs += performance.now() - tw0;
+    for (let idx = 0; idx < spec.testVectors.length; idx++) {
+      const tv = spec.testVectors[idx];
+      const r = workerRun.results[idx];
+      if (!r || !r.ok || !r.witness) continue;
+      totalWitnessMs += r.ms;
 
-      const witness = witnessRaw.map((v) => BigInt(v));
+      const witness = r.witness.map((v) => BigInt(v));
       if (!checkR1csSatisfaction(r1cs, witness).satisfied) continue;
 
       const expectedFlat: bigint[] = [];
@@ -352,55 +490,57 @@ export async function verifyCircuitLive(
     const inputOutputGraphConnected = checkInputOutputR1csConnectivity(r1cs);
 
     let poisonedOutputAttackRejected = false;
-    if (sampleHonestWitness && r1cs.nPubOut > 0) {
+    if (honestWitnesses.length > 0 && r1cs.nPubOut > 0) {
+      const bTargets = honestWitnesses.length > 5
+        ? [honestWitnesses[0], honestWitnesses[4], honestWitnesses[5]]
+        : [honestWitnesses[0]];
       let ok = true;
-      for (let outIdx = 1; outIdx <= r1cs.nPubOut; outIdx++) {
-        const forged = [...sampleHonestWitness];
-        forged[outIdx] = (forged[outIdx] + 1n) % BN254_PRIME;
-        if (checkR1csSatisfaction(r1cs, forged).satisfied) {
-          ok = false;
-          break;
+      for (const baseW of bTargets) {
+        for (let outIdx = 1; outIdx <= r1cs.nPubOut; outIdx++) {
+          for (const cand of [(baseW[outIdx] + 1n) % BN254_PRIME, 0n, 1337n]) {
+            if (cand === baseW[outIdx]) continue;
+            const forged = [...baseW];
+            forged[outIdx] = cand;
+            if (checkR1csSatisfaction(r1cs, forged).satisfied) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) break;
         }
+        if (!ok) break;
       }
       poisonedOutputAttackRejected = ok;
     }
 
     let outOfDomainBoundaryRejected = true;
-    if (spec.family === 'range-bitpack') {
-      const pMinus1 = (BN254_PRIME - 1n).toString();
-      const badCases = [
-        { a: '256', b: '1' },
-        { a: '1', b: '256' },
-        { a: pMinus1, b: '1' },
-        { a: '1', b: pMinus1 },
-        { a: '65536', b: '0' },
-      ];
-      for (const badIn of badCases) {
-        try {
-          const wBad = (await wc.calculateWitness(badIn, false)) as bigint[];
-          if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
-            outOfDomainBoundaryRejected = false;
-            break;
-          }
-        } catch {
-          // Blocked cleanly
+    for (let bIdx = 0; bIdx < badInputs.length; bIdx++) {
+      const res = workerRun.results[spec.testVectors.length + bIdx];
+      if (res && res.ok && res.witness) {
+        if (checkR1csSatisfaction(r1cs, res.witness.map((v) => BigInt(v))).satisfied) {
+          outOfDomainBoundaryRejected = false;
+          break;
         }
-      }
-    } else if (spec.family === 'conditional-mux') {
-      const lanes = spec.params.lanes as number;
-      const badSels = ['2', (BN254_PRIME - 1n).toString()];
-      for (const badSel of badSels) {
-        try {
-          const wBad = (await wc.calculateWitness(
-            { sel: badSel, a: Array(lanes).fill('1'), b: Array(lanes).fill('2') },
-            false
-          )) as bigint[];
-          if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
+      } else {
+        const nIn = r1cs.nPubIn + r1cs.nPrvIn;
+        if (spec.family === 'range-bitpack' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
+          const salt = BigInt(spec.params.salt as number);
+          const a = BigInt(badInputs[bIdx].a as string);
+          const b = BigInt(badInputs[bIdx].b as string);
+          const out = (a * b + salt * (a + b)) % BN254_PRIME;
+          if (checkR1csSatisfaction(r1cs, [1n, out, a, b]).satisfied) {
             outOfDomainBoundaryRejected = false;
             break;
           }
-        } catch {
-          // Blocked cleanly
+        } else if (spec.family === 'conditional-mux' && r1cs.nWires === 1 + r1cs.nPubOut + nIn) {
+          const lanes = spec.params.lanes as number;
+          const sel = BigInt(badInputs[bIdx].sel as string);
+          const oneMinusSel = (BN254_PRIME + 1n - sel) % BN254_PRIME;
+          const outs = Array.from({ length: lanes }, () => (oneMinusSel * 1n + sel * 2n) % BN254_PRIME);
+          if (checkR1csSatisfaction(r1cs, [1n, ...outs, sel, ...Array(lanes).fill(1n), ...Array(lanes).fill(2n)]).satisfied) {
+            outOfDomainBoundaryRejected = false;
+            break;
+          }
         }
       }
     }
@@ -489,9 +629,9 @@ export async function verifyCircuitLive(
     let jacobianTangentForgeryFound = false;
     if (honestWitnesses.length > 0) {
       const probeWitnesses =
-        honestWitnesses.length > 4
-          ? honestWitnesses.slice(4, 7)
-          : honestWitnesses.slice(0, 3);
+        honestWitnesses.length > 6
+          ? [honestWitnesses[0], honestWitnesses[1], honestWitnesses[4], honestWitnesses[5], honestWitnesses[6]]
+          : honestWitnesses.slice(0, 4);
       let allUnique = true;
       let maxFreeDof = 0;
       for (const w of probeWitnesses) {

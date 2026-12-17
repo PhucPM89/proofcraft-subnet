@@ -323,7 +323,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.3</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.4</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -433,7 +433,7 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">26 / 26 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">30 / 30 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
               Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
@@ -950,13 +950,13 @@ export default function ProofCraftDashboard() {
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6">
               <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
-                Verified 26 / 26 Adversarial Test Suite (18 Core circom2 + 8 Solidity Chain 945)
+                Verified 30 / 30 Adversarial Test Suite (22 Core circom2 + 8 Solidity Chain 945)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {[
-                  'All 5 ZK families: honest-optimal saves 52%–95.2% R1CS & passes all 7 gates (3/3 Jacobian 0-DOF)',
+                  'All 5 ZK families: honest-optimal saves 52%–95.2% R1CS & passes all 7 gates (Jacobian 0-DOF)',
                   'Attack #1: Under-constrained <-- cheat miner SLASHED (0.000)',
-                  'Attack #2: Stripped 8-bit range / non-boolean mux SLASHED by Tier-2C',
+                  'Attack #2: Stripped 8-bit range / non-boolean mux SLASHED by randomized Tier-2C',
                   'Attack #3: Corrupted logic / wrong output SLASHED by 16 secret vectors',
                   'Attack #4: No-op baseline copy receives 0.000 score & 0 u16 weight',
                   'Attack #5: Phase-A/B Commit-Reveal frontrunning / salt tamper REJECTED',
@@ -967,9 +967,11 @@ export default function ProofCraftDashboard() {
                   'Hard Gate #1 Fix #11: Ghost-Wire <-- + decoy x*x bypass KILLED by Tier-2D',
                   'Hard Gate #1 Fix #12: Dead-Var 0-constraint Sybil evasion KILLED by Union-Find',
                   'v2.0 Upgrade #13: Schwartz-Zippel Ephemeral HMAC Private Entropy (< 2^-240)',
-                  'v2.1 Kill-Shot #14: Tier-2E BN254 Jacobian Nullspace auto-solves w+δ forgery on `link <== x*ghost` & nonlinear decoys',
-                  'v2.2 Fix #15: Asymmetric `range-bitpack` `b=256` & `p-1` stripping SLASHED by exhaustive Tier-2C',
-                  'v2.2 Fix #16: Bit-for-bit deterministic Yuma u16 weights across heterogeneous Validator CPUs (vTrust = 1.0000)',
+                  'v2.1 Kill-Shot #14: Tier-2E BN254 Jacobian Nullspace auto-solves w+δ forgery on `link <== x*ghost`',
+                  'v2.2 Fix #15–16: Asymmetric `b=256` & `p-1` Tier-2C + Bit-exact Yuma u16 weights',
+                  'v2.3 Fix #17–18: Pre-cap R1CS OOM DoS Guard + Duplicate Hotkey Rejection',
+                  'v2.4 Red-Team #19–20: Zero-constraint assert(), rightward --> & comment-split include/**/ SLASHED',
+                  'v2.4 Red-Team #21–22: Isolated Worker kills infinite WASM while() loop + Scale-Invariant Anti-Sybil defeats (k*A)*B===k*C',
                   'Solidity #1–8: EIP-712 spec-binding, 80/10/10 pull-payment, NetUID lock & 2-step owner',
                 ].map((item) => (
                   <div
@@ -1018,7 +1020,7 @@ export default function ProofCraftDashboard() {
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-white flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  First-Principles Self-Attack Security Audit (5 / 5 Patched &amp; Re-Tested)
+                  First-Principles Self-Attack Security Audit ({HARD_GATE_AUDIT_FINDINGS.length} / {HARD_GATE_AUDIT_FINDINGS.length} Patched &amp; Re-Tested)
                 </h2>
                 <span className="text-xs font-mono text-emerald-300">ALL CRITICALS KILLED</span>
               </div>
