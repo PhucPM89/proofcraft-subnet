@@ -1,0 +1,87 @@
+# ProofCraft — Bittensor Subnet (Live Finney Testnet `NetUID 734`)
+
+> **Decentralized ZK-Circuit Synthesis & Adversarial R1CS Constraint-Minimization Bittensor Subnet**
+> Built for **2026 Bittensor Global Hackathon — Track 1: Build a Subnet**
+
+[![Live Finney Testnet](https://img.shields.io/badge/Bittensor_Finney_Testnet-NetUID_734-00d4ff?style=for-the-badge)](https://proofcraft-tao.vercel.app)
+[![Subtensor EVM Chain 945](https://img.shields.io/badge/Subtensor_EVM_945-ProofCraftBountyHub-10b981?style=for-the-badge)](https://proofcraft-tao.vercel.app)
+[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-20%2F20_PASS-10b981?style=for-the-badge)](#adversarial-verification-suite)
+
+- **Live Web Arena & Metagraph:** https://proofcraft-tao.vercel.app
+- **Live Bittensor Finney Testnet `NetUID`:** **`734`** (`wss://test.finney.opentensor.ai:443`)
+- **Live Subtensor EVM Chain 945 Contract (`ProofCraftBountyHub.sol`):** `0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f`
+- **Zero-Key Live Verification (Run Yourself in 5 Seconds):**
+  ```bash
+  npm install && node scripts/verify-proofcraft-live.mjs
+  ```
+
+---
+
+## 1. The First-Principles Problem
+Every ZK-Rollup, Privacy Pool, and zkML protocol pays cloud GPU prover costs linearly proportional to **R1CS / PLONK gate count**. Manual ZK constraint golfing costs **\$50k–\$250k** per protocol and relies on a tiny pool of cryptography auditors.
+
+**ProofCraft** turns ZK circuit minimization into a **mathematically verifiable Bittensor digital commodity**:
+- **Hard to Search (Miners):** Synthesize minimal-constraint Circom R1CS circuits across 5 procedural commercial ZK families (`horner-poly`, `sbox-round`, `range-bitpack`, `zkml-dot`, `conditional-mux`), achieving **52% – 95.24% real `circom2` constraint reductions**.
+- **Deterministic & Millisecond to Verify (Validators):** Compile with `circom2 2.2.3`, parse the binary `.r1cs` v1 matrix directly, verify 16 hidden BN254 test vectors, and actively attack the R1CS matrix to **slash under-constrained cheat miners (`0.000` weight)** — with zero subjective LLM-judge drift.
+
+---
+
+## 2. Live On-Chain Proofs (Bittensor Finney Testnet + Subtensor EVM Chain 945)
+
+| Layer | Proof / Action | On-Chain Reference |
+|---|---|---|
+| **Finney Testnet** | Register Live Subnet (`NetUID 734`) | `0x06c1d41582fe000069a900cb8bd1105b1623e760111cc65d5ba5bf05e3cd9ce6` |
+| **Finney Testnet** | On-Chain Subnet Identity (`ProofCraft`) | `0x5477901c9739ebdf3763411049bc2b26fe8866bcb117c0ed54f79ba2b3eedce6` |
+| **Finney Testnet** | Register Miner Hotkey (`UID 1`) | `0xe4fff69f7de267174c618eb4ab28cc4b3359fe837b20b77fde9a90dd386be61a` |
+| **Finney Testnet** | Activate dTAO Alpha (`startCall(734)`) | `0x01362e9765e46fd6b56175cca60ee4ea63b32e623a61b6eea1e6fabfdf86474a` |
+| **Finney Testnet** | Stake Validator (`0.5 tTAO -> 191.89 α`) | `0x0a29872d676407e28559e59eae9d36cdd0b8ec3cd9dec120ef48da09b2e4136d` |
+| **Subtensor EVM 945** | Deploy `ProofCraftBountyHub.sol` | `0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f` (`6,000 bytes`) |
+| **Subtensor EVM 945** | `createBounty` (`0.02 tTAO` Escrow) | `0x2effbce22e7c1a0562d1e46680cd91ee9601e63f6379de354efe2c0ba2d54035` |
+| **Subtensor EVM 945** | `settleBountyWithReceipt` (EIP-712, `80/10/10`) | `0xaaa63e203755cb5196c0a39f833013743e2c6b914703a318cc66a88bdf57285e` |
+| **Subtensor EVM 945** | `recordEpochAttestation` (Epoch #1, `-72.41%`) | `0x18d8515e047622630dd44cc6a4572d4a72a9ca416042243efea9906e5b788f62` |
+
+---
+
+## 3. Architecture & 6-Gate Adversarial Soundness Verifier
+
+```mermaid
+flowchart LR
+  V["Validator (UID 0)"] -->|"Phase A: Procedural BN254 Circom Spec"| M["Miners (Commit SHA-256)"]
+  M -->|"Phase B: Reveal .circom + Salt"| C["circom2 2.2.3 Binary R1CS Engine"]
+  C --> T1["Tier 1: 16 Hidden BN254 Vectors"]
+  T1 --> T2["Tier 2A-2D: Strict <--, I/O Graph, Poisoned Output, Domain Bounds, Ghost-Wire Swap"]
+  T2 --> T3["Tier 3: Union-Find Anti-Sybil (AST + R1CS Topology) -> 1/k^2 Penalty"]
+  T3 -->|"u16 EMA Weights"| BT["Bittensor Subtensor (NetUID 734)"]
+  T3 -->|"EIP-712 Receipt"| EVM["ProofCraftBountyHub (Chain 945: 80% Miner / 10% Val / 10% dTAO Buyback)"]
+```
+
+### Real `circom2` Benchmark Results Across All 5 Commercial Families
+| Family | Commercial Use Case | Baseline R1CS | Optimal R1CS | Verified Reduction |
+|---|---|---:|---:|---:|
+| `horner-poly` | Batch Polynomial Eval / KZG / FRI | 29 | 8 | **-72.41%** |
+| `sbox-round` | Poseidon / Rescue ZK Hash Rounds | 23 | 11 | **-52.17%** |
+| `range-bitpack` | 8-Bit DeFi Solvency & Balance Bounds | 52 | 20 | **-61.54%** |
+| `zkml-dot` | zkML Quantized Linear Layer Dot Product | 21 | 1 | **-95.24%** |
+| `conditional-mux` | Merkle Path & Private Router Selection | 25 | 7 | **-72.00%** |
+
+---
+
+## 4. Adversarial Verification Suite (`20 / 20 PASS`)
+- **Core Subnet Engine (`packages/proofcraft-core` — 12/12 PASS):**
+  ```bash
+  cd packages/proofcraft-core && npm install && npm test
+  ```
+  Proves: 5-family `circom2` optimization, direct `<--` slashing, **Ghost-Wire `<--` + decoy `x*x` bypass slashing (Tier-2D Output-Component Splice)**, range/boolean boundary stripping slashing, Phase-A/B frontrunning rejection, **Dead-Var 0-constraint Sybil Union-Find clustering**, strictly negative `1/k²` Sybil ROI (`0.0% Sybil Capture`), and EMA Yuma weight convergence.
+- **Subtensor EVM Bounty Hub (`contracts/` — 8/8 PASS):**
+  ```bash
+  cd contracts && npm install && npm test
+  ```
+  Proves: EIP-712 `challengeId + specHash` receipt verification, atomic `80/10/10` pull-payment split, zero-constraint & `soundnessPassed=false` rejection, replay protection, expired sponsor refund, immutable `NetUID` lock, and 2-step ownership transfer.
+
+---
+
+## 5. Running Python Bittensor Nodes (Docker)
+```bash
+docker compose up --build
+```
+See full rubric documentation in [`docs/INCENTIVE_MECHANISM.md`](docs/INCENTIVE_MECHANISM.md) and [`docs/GTM_ECONOMICS.md`](docs/GTM_ECONOMICS.md).

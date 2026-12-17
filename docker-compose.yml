@@ -1,0 +1,28 @@
+services:
+  validator:
+    build: .
+    command: >
+      python python/neurons/validator.py
+      --netuid ${PROOFCRAFT_NETUID:-735}
+      --subtensor.network test
+      --wallet.name ${BT_WALLET_NAME:-proofcraft_owner}
+      --wallet.hotkey ${BT_VALIDATOR_HOTKEY:-validator}
+    volumes:
+      - ~/.bittensor/wallets:/root/.bittensor/wallets:ro
+    restart: unless-stopped
+
+  miner:
+    build: .
+    command: >
+      python python/neurons/miner.py
+      --netuid ${PROOFCRAFT_NETUID:-735}
+      --subtensor.network test
+      --wallet.name ${BT_WALLET_NAME:-proofcraft_owner}
+      --wallet.hotkey ${BT_MINER_HOTKEY:-miner}
+      --axon.port 8091
+      --strategy honest-optimal
+    ports:
+      - "8091:8091"
+    volumes:
+      - ~/.bittensor/wallets:/root/.bittensor/wallets:ro
+    restart: unless-stopped

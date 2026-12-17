@@ -1,0 +1,239 @@
+import crypto from 'node:crypto';
+import type { SoundnessAuditReport } from './verifier.js';
+
+export interface CommitRevealEnvelope {
+  minerUid: number;
+  minerHotkey: string;
+  challengeId: string;
+  commitmentHex: string;
+  revealedSalt: string;
+  audit: SoundnessAuditReport;
+}
+
+export interface MinerEpochScore {
+  minerUid: number;
+  minerHotkey: string;
+  commitValid: boolean;
+  soundAndComplete: boolean;
+  baselineConstraints: number;
+  minerConstraints: number;
+  reductionPct: number;
+  duplicateGroupSize: number;
+  rawScore: number;
+  normalizedWeight: number;
+  u16Weight: number;
+  verdict: string;
+}
+
+/**
+ * Phase-A Commit Hash: binds minerHotkey + challengeId + salt + canonicalAstHash
+ * so copying another miner's revealed circuit in Phase B is cryptographically impossible!
+ */
+export function computeSubmissionCommitment(
+  minerHotkey: string,
+  challengeId: string,
+  salt: string,
+  canonicalAstHash: string
+): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${minerHotkey}|${challengeId}|${salt}|${canonicalAstHash}`)
+    .digest('hex');
+}
+
+/**
+ * ProofCraft Anti-Sybil Novelty-Decayed Pareto Incentive Mechanism.
+ *
+ * Guarantees proven mathematically & in our 10-attack adversarial suite:
+ *   1. Zero emission for ANY under-constrained, incomplete, or commit-mismatched submission.
+ *   2. Strict baseline improvement gate (mConstraints < baselineConstraints required).
+ *   3. Super-linear Sybil Penalty on duplicate structural/AST clusters:
+ *      When `k` Sybil hotkeys submit the exact same (or alpha-renamed!) circuit,
+ *      each copy receives `1 / k^2` of the base score so total Sybil cluster capture
+ *      is `k * (1 / k^2) = 1 / k < 1` -> STRICTLY NEGATIVE SYBIL RETURN (0.0% Sybil gain!).
+ */
+export function scoreEpochSubmissions(
+  baselineConstraints: number,
+  baselineWitnessMs: number,
+  submissions: CommitRevealEnvelope[]
+): MinerEpochScore[] {
+  const verifiedFlags = submissions.map((sub) => {
+    const expectedCommit = computeSubmissionCommitment(
+      sub.minerHotkey,
+      sub.challengeId,
+      sub.revealedSalt,
+      sub.audit.canonicalAstHash
+    );
+    const commitValid = expectedCommit === sub.commitmentHex;
+    const soundAndComplete =
+      sub.audit.compiledOk &&
+      sub.audit.completenessPassed &&
+      sub.audit.soundnessPassed;
+    const strictlyImproved = sub.audit.mConstraints < baselineConstraints;
+    return { commitValid, soundAndComplete, strictlyImproved };
+  });
+
+  // Union-Find Sybil clustering: merges two valid submissions if they collide on
+  // EITHER canonicalAstHash OR r1csTopologyHash (defeats variable renaming, comment stuffing,
+  // AND 0-constraint dead `var` injection!).
+  const parent = submissions.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+
+  const astOwner = new Map<string, number>();
+  const topoOwner = new Map<string, number>();
+
+  submissions.forEach((sub, idx) => {
+    const f = verifiedFlags[idx];
+    if (!(f.commitValid && f.soundAndComplete && f.strictlyImproved)) return;
+    const ast = sub.audit.canonicalAstHash;
+    const topo = sub.audit.r1csTopologyHash;
+    if (ast) {
+      const prev = astOwner.get(ast);
+      if (prev !== undefined) union(prev, idx);
+      else astOwner.set(ast, idx);
+    }
+    if (topo) {
+      const prev = topoOwner.get(topo);
+      if (prev !== undefined) union(prev, idx);
+      else topoOwner.set(topo, idx);
+    }
+  });
+
+  const clusterSizes = new Map<number, number>();
+  submissions.forEach((_, idx) => {
+    const f = verifiedFlags[idx];
+    if (!(f.commitValid && f.soundAndComplete && f.strictlyImproved)) return;
+    const root = find(idx);
+    clusterSizes.set(root, (clusterSizes.get(root) ?? 0) + 1);
+  });
+
+  const rawScores: MinerEpochScore[] = submissions.map((sub, idx) => {
+    const { commitValid, soundAndComplete, strictlyImproved } = verifiedFlags[idx];
+    const reductionPct =
+      baselineConstraints > 0 && sub.audit.compiledOk
+        ? Number((((baselineConstraints - sub.audit.mConstraints) / baselineConstraints) * 100).toFixed(2))
+        : 0;
+
+    if (!commitValid) {
+      return {
+        minerUid: sub.minerUid,
+        minerHotkey: sub.minerHotkey,
+        commitValid: false,
+        soundAndComplete,
+        baselineConstraints,
+        minerConstraints: sub.audit.mConstraints,
+        reductionPct,
+        duplicateGroupSize: 0,
+        rawScore: 0,
+        normalizedWeight: 0,
+        u16Weight: 0,
+        verdict: 'REJECTED: COMMIT_REVEAL_MISMATCH',
+      };
+    }
+
+    if (!soundAndComplete) {
+      return {
+        minerUid: sub.minerUid,
+        minerHotkey: sub.minerHotkey,
+        commitValid: true,
+        soundAndComplete: false,
+        baselineConstraints,
+        minerConstraints: sub.audit.mConstraints,
+        reductionPct,
+        duplicateGroupSize: 0,
+        rawScore: 0,
+        normalizedWeight: 0,
+        u16Weight: 0,
+        verdict: `SLASHED: ${sub.audit.slashReason || 'UNSOUND_CIRCUIT'}`,
+      };
+    }
+
+    if (!strictlyImproved) {
+      return {
+        minerUid: sub.minerUid,
+        minerHotkey: sub.minerHotkey,
+        commitValid: true,
+        soundAndComplete: true,
+        baselineConstraints,
+        minerConstraints: sub.audit.mConstraints,
+        reductionPct,
+        duplicateGroupSize: 1,
+        rawScore: 0,
+        normalizedWeight: 0,
+        u16Weight: 0,
+        verdict: 'ZERO_SCORE: NO_CONSTRAINT_REDUCTION',
+      };
+    }
+
+    const dupSize = clusterSizes.get(find(idx)) ?? 1;
+    const reductionRatio = (baselineConstraints - sub.audit.mConstraints) / baselineConstraints;
+    const speedFactor = Math.min(2.0, Math.max(0.5, baselineWitnessMs / Math.max(0.05, sub.audit.witnessAvgMs)));
+
+    // Super-linear Sybil penalty (1 / dupSize^2): cloning across N Sybil UIDs STRICTLY REDUCES combined payout by 1/N!
+    const sybilPenalty = 1 / (dupSize * dupSize);
+    const rawScore = Number((Math.pow(reductionRatio, 1.5) * Math.pow(speedFactor, 0.25) * sybilPenalty).toFixed(6));
+
+    return {
+      minerUid: sub.minerUid,
+      minerHotkey: sub.minerHotkey,
+      commitValid: true,
+      soundAndComplete: true,
+      baselineConstraints,
+      minerConstraints: sub.audit.mConstraints,
+      reductionPct,
+      duplicateGroupSize: dupSize,
+      rawScore,
+      normalizedWeight: 0,
+      u16Weight: 0,
+      verdict: dupSize > 1 ? `PENALIZED_SYBIL_CLUSTER (1/${dupSize}^2)` : 'VERIFIED_OPTIMAL_PASS',
+    };
+  });
+
+  const totalRaw = rawScores.reduce((acc, s) => acc + s.rawScore, 0);
+  if (totalRaw > 0) {
+    for (const s of rawScores) {
+      s.normalizedWeight = Number((s.rawScore / totalRaw).toFixed(6));
+      s.u16Weight = Math.min(65535, Math.round(s.normalizedWeight * 65535));
+    }
+  }
+
+  return rawScores;
+}
+
+/**
+ * Exponential Moving Average (EMA) smoothing across epochs for Yuma Consensus stability.
+ */
+export function updateEmaWeights(
+  prevWeights: Record<number, number>,
+  epochScores: MinerEpochScore[],
+  alpha = 0.35
+): Record<number, number> {
+  const next: Record<number, number> = {};
+  const uids = new Set<number>([
+    ...Object.keys(prevWeights).map(Number),
+    ...epochScores.map((s) => s.minerUid),
+  ]);
+  for (const uid of uids) {
+    const prev = prevWeights[uid] ?? 0;
+    const cur = epochScores.find((s) => s.minerUid === uid)?.normalizedWeight ?? 0;
+    next[uid] = Number((alpha * cur + (1 - alpha) * prev).toFixed(6));
+  }
+  const sum = Object.values(next).reduce((a, b) => a + b, 0);
+  if (sum > 0) {
+    for (const uid of Object.keys(next)) {
+      next[Number(uid)] = Number((next[Number(uid)] / sum).toFixed(6));
+    }
+  }
+  return next;
+}

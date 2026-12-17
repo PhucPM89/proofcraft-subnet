@@ -1,0 +1,25 @@
+{
+  "name": "@proofcraft/subnet-core",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "ProofCraft Bittensor Subnet Core — Procedural ZK Circuit Generator, Binary R1CS Parser, 3-Tier Adversarial Soundness Verifier, Multi-Strategy R1CS Optimizer & Yuma Anti-Sybil Scoring",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "circom2": "^0.2.23"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}

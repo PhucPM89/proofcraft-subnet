@@ -1,0 +1,89 @@
+{
+  "network": "Bittensor Finney Testnet",
+  "wsEndpoint": "wss://test.finney.opentensor.ai:443",
+  "evmRpc": "https://test.chain.opentensor.ai",
+  "evmChainId": 945,
+  "netuid": 734,
+  "deployedAt": "2026-12-17T10:51:15.955Z",
+  "wallets": {
+    "ownerColdkey": "5HYnexNYGkcehaVRv9u92i8Lc2EczskGcLgmmvgN6K6RDUAh",
+    "validatorHotkey": "5DhQai7HF5QAkuYdMYBaqLH7TWcoGSrUBgLYGs9HtvQQarti",
+    "minerHotkey": "5Ge2eUkT4JRhz9FDgyfdy5ZunKaAn9A1LBxGgvKQk3QhPV9F",
+    "evmDeployer": "0xC98302d93a5F851bC31aFC75877432774B9938fF"
+  },
+  "extrinsics": {
+    "registerNetwork": {
+      "txHash": "0x06c1d41582fe000069a900cb8bd1105b1623e760111cc65d5ba5bf05e3cd9ce6",
+      "blockHash": "0xc90b1987132af7cb1a7f33edfa89b50f905af78694cad6b2090cd92cd351c255"
+    },
+    "setSubnetIdentity": {
+      "txHash": "0x5477901c9739ebdf3763411049bc2b26fe8866bcb117c0ed54f79ba2b3eedce6",
+      "blockHash": "0x66311fc78fb471727577971c03bd5b3f1e6658cd02f98d303e8ed440092e9aaf"
+    },
+    "burnedRegisterMiner": {
+      "txHash": "0xe4fff69f7de267174c618eb4ab28cc4b3359fe837b20b77fde9a90dd386be61a",
+      "blockHash": "0xfa03ef6bb94f4bc7ed262f6de1173d7663f18b89dbcac88d6641f0f26cb1388e"
+    },
+    "startCall": {
+      "txHash": "0x01362e9765e46fd6b56175cca60ee4ea63b32e623a61b6eea1e6fabfdf86474a",
+      "blockHash": "0x8274a53c555ca24fadf9c7b575dc9b56454b29f3be8af741654006af4dfc5497"
+    },
+    "addStakeValidator": {
+      "txHash": "0x0a29872d676407e28559e59eae9d36cdd0b8ec3cd9dec120ef48da09b2e4136d",
+      "blockHash": "0x0013c540622de67bd0306c209169d9b0e0f8dcf89a69ba37365ec94faf2e368c"
+    },
+    "fundValidatorHotkey": {
+      "txHash": "0x6e18d0db90cb7d8ffc405699a84166db179166877474596f05e02bcd8fbfba6c",
+      "blockHash": "0xe5248e7935e129ce361fec17fbe6bf9edcaa8552d8023553e8bf18c762d91046"
+    },
+    "disableCommitReveal": {
+      "txHash": "0x9a485a62e367ae9742bc93ee5f2e7211b5c0ccbe13554dd27c053b469243d152",
+      "blockHash": "0xbfbb47425c48c3bafa214d160b0de40df0ef81d501af3ae35c65daabadd0bd85"
+    },
+    "weightsNote": "1010: Invalid Transaction: Custom error: 6 | 1010: Invalid Transaction: Custom error: 255",
+    "bridgeToEvm": {
+      "txHash": "0x5477f17f8ae45ea2517aad27d398c776234b42a417d99856db2593e73241a18c",
+      "blockHash": "0x97b5540cdadd382a40e048d2fde6064e29d59477d0151f1caa0a415b3a5a5d53",
+      "frontierSs58": "5Fmbqxe4Ndse3oj94GSWr4AuGwRK5J3zX1H9EuevYHCHx9s2",
+      "evmBalanceBeforeWei": "0",
+      "evmBalanceAfterWei": "249999500000000000"
+    },
+    "setMinAllowedWeights": {
+      "txHash": "0x09c41ae6ae9fea23078a3d9b19e3f8176741260427b79c7818554885a76bcf0c",
+      "blockHash": "0x406fe963ab7e25145693aeedd3939d192d6fd34be733b03c52dfafcb5ddc9645"
+    }
+  },
+  "uids": {
+    "validatorUid": 0,
+    "minerUid": 1
+  },
+  "liveEpoch1": {
+    "challengeId": "horner-poly-ep1-717af9b8",
+    "family": "horner-poly",
+    "baselineConstraints": 29,
+    "honestOptimalConstraints": 8,
+    "reductionPct": 72.41,
+    "canonicalAstHash": "d702f52549b9f73f5fddf1de653a2e140106f3a2b30a073c892bff41e99acccb",
+    "r1csTopologyHash": "fb405e8b13dbfd89145d64ec75c187c3c380f5f601c87b79e3d4eabd99a58742",
+    "cheatMinerSlashed": true,
+    "cheatSlashReason": "UNCONSTRAINED_OUTPUT_WIRES (1)",
+    "minerU16Weight": 65535
+  },
+  "subtensorEvm": {
+    "chainId": 945,
+    "rpcUrl": "https://test.chain.opentensor.ai",
+    "bountyHubAddress": "0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f",
+    "deployTxHash": "0x5224234c2b1c6ebd2dd2e24320b65c705b7f8ee36c270719d1889f5058adfebb",
+    "liveTransactions": {
+      "createBountyTx": "0x2effbce22e7c1a0562d1e46680cd91ee9601e63f6379de354efe2c0ba2d54035",
+      "settleBountyEip712Tx": "0xaaa63e203755cb5196c0a39f833013743e2c6b914703a318cc66a88bdf57285e",
+      "recordEpochAttestationTx": "0x18d8515e047622630dd44cc6a4572d4a72a9ca416042243efea9906e5b788f62"
+    },
+    "onChainMetrics": {
+      "bountiesSettled": 1,
+      "totalConstraintsSaved": 21,
+      "totalBuybackAccruedWei": "2000000000000000"
+    }
+  },
+  "onChainWeightsUid0": []
+}

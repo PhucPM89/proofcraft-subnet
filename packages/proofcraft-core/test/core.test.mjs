@@ -1,0 +1,402 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BN254_PRIME,
+  generateChallenge,
+  synthesizeOptimizedCircuit,
+  verifyCircuitSubmission,
+  computeSubmissionCommitment,
+  scoreEpochSubmissions,
+  updateEmaWeights,
+  computeCanonicalAstHash,
+} from '../dist/index.js';
+
+const ALL_FAMILIES = [
+  'horner-poly',
+  'sbox-round',
+  'range-bitpack',
+  'zkml-dot',
+  'conditional-mux',
+];
+
+test('1. All 5 ZK circuit families: honest-optimal compiles, reduces R1CS constraints by >= 40%, and passes all 3 verification tiers', async () => {
+  for (let i = 0; i < ALL_FAMILIES.length; i++) {
+    const family = ALL_FAMILIES[i];
+    const spec = generateChallenge(family, 10 + i);
+    const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+    assert.equal(baseAudit.compiledOk, true, `baseline ${family} failed compile: ${baseAudit.compileError}`);
+    assert.equal(baseAudit.completenessPassed, true, `baseline ${family} failed completeness`);
+    assert.equal(baseAudit.soundnessPassed, true, `baseline ${family} failed soundness: ${baseAudit.slashReason}`);
+
+    const optSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+    const optAudit = await verifyCircuitSubmission(spec, optSrc);
+    assert.equal(optAudit.compiledOk, true, `optimal ${family} failed compile: ${optAudit.compileError}`);
+    assert.equal(optAudit.completenessPassed, true, `optimal ${family} failed completeness`);
+    assert.equal(optAudit.soundnessPassed, true, `optimal ${family} failed soundness: ${optAudit.slashReason}`);
+    assert.ok(
+      optAudit.mConstraints < baseAudit.mConstraints,
+      `optimal ${family} did not reduce constraints: ${optAudit.mConstraints} vs ${baseAudit.mConstraints}`
+    );
+    const reductionPct = ((baseAudit.mConstraints - optAudit.mConstraints) / baseAudit.mConstraints) * 100;
+    assert.ok(
+      reductionPct >= 40,
+      `expected >=40% reduction on ${family}, got ${reductionPct.toFixed(2)}% (${baseAudit.mConstraints} -> ${optAudit.mConstraints})`
+    );
+  }
+});
+
+test('2. Attack #1 (Under-Constrained <-- Cheat Miner): passes naive output check but is SLASHED (score 0.0) by Tier-2 Soundness Engine', async () => {
+  for (const family of ['horner-poly', 'sbox-round', 'zkml-dot']) {
+    const spec = generateChallenge(family, 42);
+    const cheatSrc = synthesizeOptimizedCircuit(spec, 'cheat-underconstrained');
+    const audit = await verifyCircuitSubmission(spec, cheatSrc);
+    assert.equal(audit.compiledOk, true);
+    assert.equal(audit.completenessPassed, true, `cheat miner on ${family} computes right witness`);
+    assert.equal(audit.soundnessPassed, false, `cheat miner on ${family} MUST fail soundness`);
+    assert.equal(audit.poisonedOutputAttackRejected, false, `forged output should satisfy under-constrained R1CS on ${family}`);
+    assert.ok(audit.slashReason && audit.slashReason.length > 0);
+  }
+});
+
+test('3. Attack #2 (Out-of-Range & Non-Boolean Boundary Stripping): stripped range/boolean check gets SLASHED by Tier-2C boundary probe', async () => {
+  // Strip range checks from range-bitpack while keeping output constraint sound for in-range inputs
+  const rangeSpec = generateChallenge('range-bitpack', 77);
+  const { salt } = rangeSpec.params;
+  const strippedRange = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    signal ab <== a * b;',
+    `    out <== ab + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const rangeAudit = await verifyCircuitSubmission(rangeSpec, strippedRange);
+  assert.equal(rangeAudit.compiledOk, true);
+  assert.equal(rangeAudit.completenessPassed, true);
+  assert.equal(rangeAudit.outOfDomainBoundaryRejected, false, 'a=256 MUST expose missing 8-bit range check');
+  assert.equal(rangeAudit.soundnessPassed, false);
+  assert.equal(rangeAudit.slashReason, 'OUT_OF_DOMAIN_RANGE_OR_BOOL_BYPASSED');
+
+  // Strip sel*(sel-1)===0 from conditional-mux
+  const muxSpec = generateChallenge('conditional-mux', 78);
+  const lanes = muxSpec.params.lanes;
+  const strippedMux = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input sel;',
+    `    signal input a[${lanes}];`,
+    `    signal input b[${lanes}];`,
+    `    signal output out[${lanes}];`,
+    `    for (var i = 0; i < ${lanes}; i++) {`,
+    '        out[i] <== sel * (b[i] - a[i]) + a[i];',
+    '    }',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const muxAudit = await verifyCircuitSubmission(muxSpec, strippedMux);
+  assert.equal(muxAudit.compiledOk, true);
+  assert.equal(muxAudit.completenessPassed, true);
+  assert.equal(muxAudit.outOfDomainBoundaryRejected, false, 'sel=2 MUST expose missing boolean constraint');
+  assert.equal(muxAudit.soundnessPassed, false);
+  assert.equal(muxAudit.slashReason, 'OUT_OF_DOMAIN_RANGE_OR_BOOL_BYPASSED');
+});
+
+test('4. Attack #3 (Wrong-Output / Corrupted Logic Miner): SLASHED by Tier-1 hidden test vectors', async () => {
+  const spec = generateChallenge('horner-poly', 19);
+  const wrongSrc = synthesizeOptimizedCircuit(spec, 'cheat-wrong-output');
+  const audit = await verifyCircuitSubmission(spec, wrongSrc);
+  assert.equal(audit.compiledOk, true);
+  assert.equal(audit.completenessPassed, false);
+  assert.ok(audit.slashReason?.startsWith('COMPLETENESS_FAILED'));
+});
+
+test('5. Attack #4 (No-Op Baseline Copy Miner): receives 0.0 score & 0 u16 weight', async () => {
+  const spec = generateChallenge('sbox-round', 21);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const noopAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'cheat-noop-baseline'));
+  const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
+
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-noop',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-noop', spec.challengeId, 's1', noopAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: noopAudit,
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-honest',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-honest', spec.challengeId, 's2', optAudit.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: optAudit,
+    },
+  ]);
+
+  assert.equal(scores[0].rawScore, 0);
+  assert.equal(scores[0].u16Weight, 0);
+  assert.equal(scores[0].verdict, 'ZERO_SCORE: NO_CONSTRAINT_REDUCTION');
+  assert.equal(scores[1].u16Weight, 65535);
+});
+
+test('6. Attack #5 (Commit-Reveal Frontrunning / Salt Tampering): REJECTED with 0.0 score', async () => {
+  const spec = generateChallenge('zkml-dot', 33);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
+
+  // Attacker commits under someone else's hotkey or tampers salt in Phase B
+  const stolenCommit = computeSubmissionCommitment('hk-victim', spec.challengeId, 'salt-victim', optAudit.canonicalAstHash);
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+    {
+      minerUid: 10,
+      minerHotkey: 'hk-frontrunner',
+      challengeId: spec.challengeId,
+      commitmentHex: stolenCommit,
+      revealedSalt: 'salt-victim',
+      audit: optAudit,
+    },
+  ]);
+
+  assert.equal(scores[0].commitValid, false);
+  assert.equal(scores[0].rawScore, 0);
+  assert.equal(scores[0].verdict, 'REJECTED: COMMIT_REVEAL_MISMATCH');
+});
+
+test('7. Attack #6 (Variable-Renaming & Comment-Stuffing Sybil Copycat): caught by Canonical AST & R1CS Topology Hash', async () => {
+  const spec = generateChallenge('horner-poly', 55);
+  const honestSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const sybilSrc = synthesizeOptimizedCircuit(spec, 'cheat-sybil-rename');
+
+  assert.notEqual(honestSrc, sybilSrc, 'source text differs via renaming + comments');
+  assert.equal(
+    computeCanonicalAstHash(honestSrc),
+    computeCanonicalAstHash(sybilSrc),
+    'Canonical AST hash MUST collide for alpha-renamed Sybil copycat'
+  );
+
+  const honestAudit = await verifyCircuitSubmission(spec, honestSrc);
+  const sybilAudit = await verifyCircuitSubmission(spec, sybilSrc);
+  assert.equal(honestAudit.r1csTopologyHash, sybilAudit.r1csTopologyHash);
+});
+
+test('8. Attack #7 (3-Clone Sybil Cluster vs 1 Honest Partial Miner): Super-linear 1/k^2 penalty yields STRICTLY NEGATIVE Sybil return', async () => {
+  const spec = generateChallenge('horner-poly', 88);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
+  const sybilAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'cheat-sybil-rename'));
+  const partialAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-partial'));
+
+  // Scenario A: 1 honest optimal vs 1 honest partial
+  const soloScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-opt-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-opt-1', spec.challengeId, 's1', optAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: optAudit,
+    },
+    {
+      minerUid: 99,
+      minerHotkey: 'hk-partial',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-partial', spec.challengeId, 'sp', partialAudit.canonicalAstHash),
+      revealedSalt: 'sp',
+      audit: partialAudit,
+    },
+  ]);
+
+  // Scenario B: Attacker spawns 3 Sybil UIDs with identical / alpha-renamed optimal circuits
+  const sybilScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-syb-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-syb-1', spec.challengeId, 's1', optAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: optAudit,
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-syb-2',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-syb-2', spec.challengeId, 's2', sybilAudit.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: sybilAudit,
+    },
+    {
+      minerUid: 3,
+      minerHotkey: 'hk-syb-3',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-syb-3', spec.challengeId, 's3', sybilAudit.canonicalAstHash),
+      revealedSalt: 's3',
+      audit: sybilAudit,
+    },
+    {
+      minerUid: 99,
+      minerHotkey: 'hk-partial',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-partial', spec.challengeId, 'sp', partialAudit.canonicalAstHash),
+      revealedSalt: 'sp',
+      audit: partialAudit,
+    },
+  ]);
+
+  const soloShare = soloScores[0].normalizedWeight;
+  const combinedSybilShare =
+    sybilScores[0].normalizedWeight + sybilScores[1].normalizedWeight + sybilScores[2].normalizedWeight;
+
+  assert.equal(sybilScores[0].duplicateGroupSize, 3);
+  assert.ok(
+    combinedSybilShare < soloShare,
+    `3-Sybil combined share (${combinedSybilShare}) MUST be strictly LESS than 1-honest share (${soloShare})`
+  );
+  assert.ok(
+    sybilScores[3].normalizedWeight > soloScores[1].normalizedWeight,
+    'Unique honest partial miner gains share when Sybils clone'
+  );
+});
+
+test('9. Attack #8 (Multi-Epoch EMA Yuma Consensus Convergence & u16 Normalization)', () => {
+  let ema = {};
+  for (let ep = 0; ep < 6; ep++) {
+    ema = updateEmaWeights(ema, [
+      {
+        minerUid: 1,
+        minerHotkey: 'h1',
+        commitValid: true,
+        soundAndComplete: true,
+        baselineConstraints: 100,
+        minerConstraints: 20,
+        reductionPct: 80,
+        duplicateGroupSize: 1,
+        rawScore: 0.8,
+        normalizedWeight: 0.75,
+        u16Weight: 49151,
+        verdict: 'VERIFIED_OPTIMAL_PASS',
+      },
+      {
+        minerUid: 2,
+        minerHotkey: 'h2',
+        commitValid: true,
+        soundAndComplete: true,
+        baselineConstraints: 100,
+        minerConstraints: 50,
+        reductionPct: 50,
+        duplicateGroupSize: 1,
+        rawScore: 0.27,
+        normalizedWeight: 0.25,
+        u16Weight: 16384,
+        verdict: 'VERIFIED_OPTIMAL_PASS',
+      },
+      {
+        minerUid: 3,
+        minerHotkey: 'h3',
+        commitValid: true,
+        soundAndComplete: false,
+        baselineConstraints: 100,
+        minerConstraints: 0,
+        reductionPct: 100,
+        duplicateGroupSize: 0,
+        rawScore: 0,
+        normalizedWeight: 0,
+        u16Weight: 0,
+        verdict: 'SLASHED',
+      },
+    ]);
+  }
+  assert.ok(Math.abs(ema[1] - 0.75) < 0.01);
+  assert.ok(Math.abs(ema[2] - 0.25) < 0.01);
+  assert.equal(ema[3], 0);
+  const sum = ema[1] + ema[2] + ema[3];
+  assert.ok(Math.abs(sum - 1) < 1e-4);
+});
+
+test('10. Attack #9 & #10 (Anti-Memorization Procedural Entropy + BN254 Field Invariant)', () => {
+  const c1 = generateChallenge('horner-poly', 100);
+  const c2 = generateChallenge('horner-poly', 101);
+  assert.notEqual(c1.challengeId, c2.challengeId);
+  assert.notDeepEqual(c1.params.coeffs, c2.params.coeffs);
+  assert.equal(c1.testVectors.length, 16);
+  for (const tv of c1.testVectors) {
+    const y = BigInt(tv.expectedOutputs.y);
+    assert.ok(y >= 0n && y < BN254_PRIME);
+  }
+});
+
+test('11. Hard Gate #1 Exploit Fix (Ghost-Wire <-- + Dummy Output Constraint Bypass): SLASHED by Tier-2D Cross-Vector Input-Swap & Graph Connectivity', async () => {
+  const spec = generateChallenge('horner-poly', 111);
+  const coeffs = spec.params.coeffs;
+  const d = spec.params.degree;
+  let expr = `${coeffs[d]}`;
+  for (let k = d - 1; k >= 0; k--) expr = `(${expr}) * x + ${coeffs[k]}`;
+
+  // Sophisticated cheat: uses `<--` into an intermediate `ghost` signal AND binds `y` via quadratic constraint `ghost * one`
+  // plus a decoy constraint touching `x` so `x` is not completely unused!
+  const ghostCircuit = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input x;',
+    '    signal output y;',
+    `    signal ghost <-- ${expr};`,
+    '    signal decoy <== x * x;',
+    '    signal g2 <== ghost * ghost;',
+    '    y <== ghost + 0 * decoy + 0 * g2;',
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, ghostCircuit);
+  assert.equal(audit.compiledOk, true, audit.compileError);
+  assert.equal(audit.completenessPassed, true, 'ghost circuit computes right outputs honestly');
+  assert.equal(audit.unconstrainedArrowAuditPassed, false, 'strict <-- audit catches non-bit ghost arrow');
+  assert.equal(audit.inputOutputGraphConnected, false, 'R1CS graph check catches decoupled output');
+  assert.equal(audit.crossVectorSwapAttackRejected, false, 'Tier-2D Output-Component Splice forges valid proof');
+  assert.equal(audit.soundnessPassed, false, 'Ghost-Wire cheat MUST be SLASHED');
+  assert.ok(audit.slashReason && audit.slashReason.length > 0);
+});
+
+test('12. Hard Gate #1 Exploit Fix (Dead-Var Sybil Evasion): Union-Find R1CS Topology catches 0-constraint source obfuscation', async () => {
+  const spec = generateChallenge('horner-poly', 112);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const honestSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  // Insert dead `var` loop that changes canonicalAstHash while compiling to identical R1CS!
+  const deadVarSybilSrc = honestSrc.replace(
+    'signal output y;',
+    'signal output y;\n    var deadJunk = 1337;\n    deadJunk = deadJunk + 42;'
+  );
+
+  const honestAudit = await verifyCircuitSubmission(spec, honestSrc);
+  const sybilAudit = await verifyCircuitSubmission(spec, deadVarSybilSrc);
+
+  assert.notEqual(honestAudit.canonicalAstHash, sybilAudit.canonicalAstHash, 'dead var changed AST hash');
+  assert.equal(honestAudit.r1csTopologyHash, sybilAudit.r1csTopologyHash, 'R1CS topology hash MUST match');
+
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-1', spec.challengeId, 's1', honestAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: honestAudit,
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-2',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-2', spec.challengeId, 's2', sybilAudit.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: sybilAudit,
+    },
+  ]);
+
+  assert.equal(scores[0].duplicateGroupSize, 2, 'Union-Find MUST cluster dead-var Sybil clone');
+  assert.equal(scores[1].duplicateGroupSize, 2);
+  assert.ok(scores[1].verdict.includes('PENALIZED_SYBIL_CLUSTER'));
+});

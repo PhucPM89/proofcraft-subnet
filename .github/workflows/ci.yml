@@ -1,0 +1,34 @@
+name: ProofCraft CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  core-and-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test proofcraft-core (12 real circom2 adversarial tests)
+        working-directory: packages/proofcraft-core
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+      - name: Test ProofCraftBountyHub Solidity (8 Hardhat security tests)
+        working-directory: contracts
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+      - name: Build Next.js Live Dashboard
+        working-directory: web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
