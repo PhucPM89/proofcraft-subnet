@@ -119,7 +119,7 @@ test('5. Attack #4 (No-Op Baseline Copy Miner): receives 0.0 score & 0 u16 weigh
   const noopAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'cheat-noop-baseline'));
   const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
 
-  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 1,
       minerHotkey: 'hk-noop',
@@ -151,7 +151,7 @@ test('6. Attack #5 (Commit-Reveal Frontrunning / Salt Tampering): REJECTED with 
 
   // Attacker commits under someone else's hotkey or tampers salt in Phase B
   const stolenCommit = computeSubmissionCommitment('hk-victim', spec.challengeId, 'salt-victim', optAudit.canonicalAstHash);
-  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 10,
       minerHotkey: 'hk-frontrunner',
@@ -192,7 +192,7 @@ test('8. Attack #7 (3-Clone Sybil Cluster vs 1 Honest Partial Miner): Super-line
   const partialAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-partial'));
 
   // Scenario A: 1 honest optimal vs 1 honest partial
-  const soloScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const soloScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 1,
       minerHotkey: 'hk-opt-1',
@@ -212,7 +212,7 @@ test('8. Attack #7 (3-Clone Sybil Cluster vs 1 Honest Partial Miner): Super-line
   ]);
 
   // Scenario B: Attacker spawns 3 Sybil UIDs with identical / alpha-renamed optimal circuits
-  const sybilScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const sybilScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 1,
       minerHotkey: 'hk-syb-1',
@@ -377,7 +377,7 @@ test('12. Hard Gate #1 Exploit Fix (Dead-Var Sybil Evasion): Union-Find R1CS Top
   assert.notEqual(honestAudit.canonicalAstHash, sybilAudit.canonicalAstHash, 'dead var changed AST hash');
   assert.equal(honestAudit.r1csTopologyHash, sybilAudit.r1csTopologyHash, 'R1CS topology hash MUST match');
 
-  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const scores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 1,
       minerHotkey: 'hk-1',
@@ -468,4 +468,90 @@ test('14. v2.1 Zero-Day Kill-Shot (Tier-2E BN254 Jacobian Nullspace): defeats 3-
   assert.equal(auditB.jacobianOutputUniquenessPassed, false, 'Tier-2E Jacobian MUST detect nonlinear decoy output DOF');
   assert.equal(auditB.jacobianFreeOutputDof, 1);
   assert.equal(auditB.soundnessPassed, false);
+});
+
+test('15. v2.2 Asymmetric Boundary Exploit Fix: stripping 8-bit range check on `b` ONLY (keeping `a` checked) is SLASHED by Tier-2C `{a:1, b:256}`', async () => {
+  const spec = generateChallenge('range-bitpack', 150);
+  const { salt } = spec.params;
+
+  // Keeps valid 8-bit range check on `a`, DELETES all 8-bit checks on `b` (10 R1CS vs 20 honest!)
+  const asymmetricCheat = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    signal ba[8];',
+    '    var lcA = 0;',
+    '    for (var i = 0; i < 8; i++) {',
+    '        ba[i] <-- (a >> i) & 1;',
+    '        ba[i] * (ba[i] - 1) === 0;',
+    '        lcA += ba[i] * (1 << i);',
+    '    }',
+    '    lcA === a;',
+    '    signal ab <== a * b;',
+    `    out <== ab + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, asymmetricCheat);
+  assert.equal(audit.compiledOk, true, audit.compileError);
+  assert.equal(audit.completenessPassed, true, 'honest 8-bit vectors pass');
+  assert.equal(audit.jacobianOutputUniquenessPassed, true, 'Jacobian alone sees locally unique out(a,b)');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Tier-2C MUST probe b=256 and catch missing b range check');
+  assert.equal(audit.soundnessPassed, false, 'Asymmetric range-stripping cheat MUST be SLASHED');
+  assert.equal(audit.slashReason, 'OUT_OF_DOMAIN_RANGE_OR_BOOL_BYPASSED');
+});
+
+test('16. v2.2 Yuma Consensus Bit-For-Bit Determinism: heterogeneous Validator CPUs (different wall-clock ms) produce IDENTICAL u16 weights', async () => {
+  const spec = generateChallenge('horner-poly', 160);
+  const baseAudit = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-optimal'));
+  const partialAudit = await verifyCircuitSubmission(spec, synthesizeOptimizedCircuit(spec, 'honest-partial'));
+
+  // Simulate Validator A (fast EPYC: 0.05ms) vs Validator B (slow VPS: 98.4ms)
+  const valAScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-1', spec.challengeId, 's1', optAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: { ...optAudit, witnessAvgMs: 0.05 },
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-2',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-2', spec.challengeId, 's2', partialAudit.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: { ...partialAudit, witnessAvgMs: 0.09 },
+    },
+  ]);
+
+  const valBScores = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
+    {
+      minerUid: 1,
+      minerHotkey: 'hk-1',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-1', spec.challengeId, 's1', optAudit.canonicalAstHash),
+      revealedSalt: 's1',
+      audit: { ...optAudit, witnessAvgMs: 98.4 },
+    },
+    {
+      minerUid: 2,
+      minerHotkey: 'hk-2',
+      challengeId: spec.challengeId,
+      commitmentHex: computeSubmissionCommitment('hk-2', spec.challengeId, 's2', partialAudit.canonicalAstHash),
+      revealedSalt: 's2',
+      audit: { ...partialAudit, witnessAvgMs: 41.2 },
+    },
+  ]);
+
+  assert.deepEqual(
+    valAScores.map((s) => ({ uid: s.minerUid, raw: s.rawScore, norm: s.normalizedWeight, u16: s.u16Weight })),
+    valBScores.map((s) => ({ uid: s.minerUid, raw: s.rawScore, norm: s.normalizedWeight, u16: s.u16Weight })),
+    'All Validators MUST produce bit-for-bit identical u16 weights regardless of CPU speed'
+  );
 });

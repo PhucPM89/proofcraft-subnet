@@ -319,26 +319,41 @@ export async function verifyCircuitLive(
 
     let outOfDomainBoundaryRejected = true;
     if (spec.family === 'range-bitpack') {
-      try {
-        const wBad = (await wc.calculateWitness({ a: '256', b: '1' }, false)) as bigint[];
-        if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
-          outOfDomainBoundaryRejected = false;
+      const pMinus1 = (BN254_PRIME - 1n).toString();
+      const badCases = [
+        { a: '256', b: '1' },
+        { a: '1', b: '256' },
+        { a: pMinus1, b: '1' },
+        { a: '1', b: pMinus1 },
+        { a: '65536', b: '0' },
+      ];
+      for (const badIn of badCases) {
+        try {
+          const wBad = (await wc.calculateWitness(badIn, false)) as bigint[];
+          if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
+            outOfDomainBoundaryRejected = false;
+            break;
+          }
+        } catch {
+          // Blocked cleanly
         }
-      } catch {
-        outOfDomainBoundaryRejected = true;
       }
     } else if (spec.family === 'conditional-mux') {
       const lanes = spec.params.lanes as number;
-      try {
-        const wBad = (await wc.calculateWitness(
-          { sel: '2', a: Array(lanes).fill('1'), b: Array(lanes).fill('2') },
-          false
-        )) as bigint[];
-        if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
-          outOfDomainBoundaryRejected = false;
+      const badSels = ['2', (BN254_PRIME - 1n).toString()];
+      for (const badSel of badSels) {
+        try {
+          const wBad = (await wc.calculateWitness(
+            { sel: badSel, a: Array(lanes).fill('1'), b: Array(lanes).fill('2') },
+            false
+          )) as bigint[];
+          if (checkR1csSatisfaction(r1cs, wBad.map((v) => BigInt(v))).satisfied) {
+            outOfDomainBoundaryRejected = false;
+            break;
+          }
+        } catch {
+          // Blocked cleanly
         }
-      } catch {
-        outOfDomainBoundaryRejected = true;
       }
     }
 
@@ -429,16 +444,16 @@ export async function verifyCircuitLive(
         honestWitnesses.length > 4
           ? honestWitnesses.slice(4, 7)
           : honestWitnesses.slice(0, 3);
-      let anyUnique = false;
-      let minFreeDof = r1cs.nPubOut;
+      let allUnique = true;
+      let maxFreeDof = 0;
       for (const w of probeWitnesses) {
         const jRes = checkJacobianOutputUniqueness(r1cs, w);
-        if (jRes.freeOutputDof < minFreeDof) minFreeDof = jRes.freeOutputDof;
-        if (jRes.outputLocallyUnique) anyUnique = true;
+        if (jRes.freeOutputDof > maxFreeDof) maxFreeDof = jRes.freeOutputDof;
+        if (!jRes.outputLocallyUnique) allUnique = false;
         if (jRes.tangentForgerySatisfiedR1cs) jacobianTangentForgeryFound = true;
       }
-      jacobianFreeOutputDof = minFreeDof;
-      jacobianOutputUniquenessPassed = anyUnique && !jacobianTangentForgeryFound;
+      jacobianFreeOutputDof = maxFreeDof;
+      jacobianOutputUniquenessPassed = allUnique && !jacobianTangentForgeryFound;
     }
 
     let slashReason: string | undefined;

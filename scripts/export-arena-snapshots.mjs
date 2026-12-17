@@ -85,7 +85,7 @@ for (let i = 0; i < FAMILIES.length; i++) {
   const cheatSub = submissions[2];
   const sybilSub = submissions[5];
 
-  const scored = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.witnessAvgMs || 1, [
+  const scored = scoreEpochSubmissions(baseAudit.mConstraints, baseAudit.nWires, [
     {
       minerUid: 1,
       minerHotkey: '5Ge2eUkT4JRhz9FDgyfdy5ZunKaAn9A1LBxGgvKQk3QhPV9F',

@@ -54,7 +54,7 @@ export function computeSubmissionCommitment(
  */
 export function scoreEpochSubmissions(
   baselineConstraints: number,
-  baselineWitnessMs: number,
+  baselineWires: number,
   submissions: CommitRevealEnvelope[]
 ): MinerEpochScore[] {
   const verifiedFlags = submissions.map((sub) => {
@@ -178,11 +178,13 @@ export function scoreEpochSubmissions(
 
     const dupSize = clusterSizes.get(find(idx)) ?? 1;
     const reductionRatio = (baselineConstraints - sub.audit.mConstraints) / baselineConstraints;
-    const speedFactor = Math.min(2.0, Math.max(0.5, baselineWitnessMs / Math.max(0.05, sub.audit.witnessAvgMs)));
+    // 100% hardware-independent deterministic R1CS wire-efficiency factor (NO noisy wall-clock ms!)
+    // Guarantees bit-for-bit identical u16 weights across all Validators for Yuma Consensus (vTrust = 1.0000).
+    const wireFactor = Math.min(2.0, Math.max(0.5, Math.max(1, baselineWires) / Math.max(1, sub.audit.nWires)));
 
     // Super-linear Sybil penalty (1 / dupSize^2): cloning across N Sybil UIDs STRICTLY REDUCES combined payout by 1/N!
     const sybilPenalty = 1 / (dupSize * dupSize);
-    const rawScore = Number((Math.pow(reductionRatio, 1.5) * Math.pow(speedFactor, 0.25) * sybilPenalty).toFixed(6));
+    const rawScore = Number((Math.pow(reductionRatio, 1.5) * Math.pow(wireFactor, 0.25) * sybilPenalty).toFixed(6));
 
     return {
       minerUid: sub.minerUid,

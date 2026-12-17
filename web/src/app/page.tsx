@@ -82,7 +82,15 @@ const HARD_GATE_AUDIT_FINDINGS = [
     title: '3-Line Input-Coupled `link <== x*ghost + (0&1)` Zero-Day Bypass (v2.1 Kill-Shot)',
     exploit:
       'Adversary computes `signal ghost <-- f(x) + (0&1); signal link <== x*ghost; y <== ghost + 0*link;`, bypassing naive bit-regex, I/O graph connectivity, poisoned output, AND cross-vector swap checks with 1 constraint!',
-    fix: 'Implemented Tier-2E BN254 Finite-Field Jacobian Nullspace Theorem (`RREF([J_int | J_out]) mod p_BN254`). Automatically detects free output DOF and synthesizes exact forged witness `w + delta` in < 2ms (Test #14 PASS).',
+    fix: 'Implemented Tier-2E BN254 Finite-Field Jacobian Nullspace Theorem (`RREF([J_int | J_out]) mod p_BN254`) across 3/3 interior witnesses (`allUnique`). Automatically detects free output DOF and synthesizes exact forged witness `w + delta` in < 2ms (Test #14 PASS).',
+  },
+  {
+    id: 'HG1-00B',
+    severity: 'CRITICAL',
+    title: 'Asymmetric `range-bitpack` `b=256` Bypass & Yuma Wall-Clock Divergence (v2.2 Fix)',
+    exploit:
+      'Stripping 8-bit checks on `b` only bypassed single-input `{a:256, b:1}` probes (10 vs 20 R1CS); meanwhile noisy wall-clock `witnessAvgMs` in scoring risked Yuma `vTrust` divergence across heterogeneous Validator CPUs.',
+    fix: 'Upgraded Tier-2C to exhaustive asymmetric probes (`{a:256,b:1}`, `{a:1,b:256}`, `p-1` wrap-around, `sel=-1`) and replaced wall-clock ms with deterministic R1CS `nWires` ratio for bit-for-bit identical Yuma weights (Tests #15 & #16 PASS).',
   },
   {
     id: 'HG1-01',
@@ -315,7 +323,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.1</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.2</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -425,9 +433,9 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">22 / 22 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">24 / 24 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
-              0.0% Sybil Capture · Jacobian 0-DOF Proof
+              Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
           </div>
         </div>
@@ -942,11 +950,11 @@ export default function ProofCraftDashboard() {
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6">
               <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
-                Verified 22 / 22 Adversarial Test Suite (14 Core circom2 + 8 Solidity Chain 945)
+                Verified 24 / 24 Adversarial Test Suite (16 Core circom2 + 8 Solidity Chain 945)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {[
-                  'All 5 ZK families: honest-optimal saves 52%–95.2% R1CS & passes all 7 gates (0 Jacobian DOF)',
+                  'All 5 ZK families: honest-optimal saves 52%–95.2% R1CS & passes all 7 gates (3/3 Jacobian 0-DOF)',
                   'Attack #1: Under-constrained <-- cheat miner SLASHED (0.000)',
                   'Attack #2: Stripped 8-bit range / non-boolean mux SLASHED by Tier-2C',
                   'Attack #3: Corrupted logic / wrong output SLASHED by 16 secret vectors',
@@ -960,6 +968,8 @@ export default function ProofCraftDashboard() {
                   'Hard Gate #1 Fix #12: Dead-Var 0-constraint Sybil evasion KILLED by Union-Find',
                   'v2.0 Upgrade #13: Schwartz-Zippel Ephemeral HMAC Private Entropy (< 2^-240)',
                   'v2.1 Kill-Shot #14: Tier-2E BN254 Jacobian Nullspace auto-solves w+δ forgery on `link <== x*ghost` & nonlinear decoys',
+                  'v2.2 Fix #15: Asymmetric `range-bitpack` `b=256` & `p-1` stripping SLASHED by exhaustive Tier-2C',
+                  'v2.2 Fix #16: Bit-for-bit deterministic Yuma u16 weights across heterogeneous Validator CPUs (vTrust = 1.0000)',
                   'Solidity #1–8: EIP-712 spec-binding, 80/10/10 pull-payment, NetUID lock & 2-step owner',
                 ].map((item) => (
                   <div

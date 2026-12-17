@@ -35,8 +35,8 @@ Any Tier 1 or Tier 2 failure receives **immediate hard slash (`rawScore = 0.0`, 
 ## 4. Super-Linear Anti-Sybil Scoring & Yuma Convergence
 For sound, complete, strictly-improved circuits ($m < m_{\text{base}}$):
 - Reduction ratio: $r = \frac{m_{\text{base}} - m}{m_{\text{base}}} \in (0, 1]$
-- Witness speed factor: $v = \text{clamp}\!\left(\frac{t_{\text{base}}}{\max(0.05, t_{\text{miner}})}, 0.5, 2.0\right)$
-- Duplicate structural cluster size $k \ge 1$ (grouped by `(canonicalAstHash, r1csTopologyHash)`):
+- Deterministic R1CS wire-efficiency factor (hardware-independent for bit-exact Yuma Consensus `vTrust = 1.0000`): $v = \text{clamp}\!\left(\frac{n_{\text{wires,base}}}{\max(1, n_{\text{wires,miner}})}, 0.5, 2.0\right)$
+- Duplicate structural cluster size $k \ge 1$ (Union-Find over `canonicalAstHash` OR `r1csTopologyHash`):
 $$S_i = r_i^{1.5} \cdot v_i^{0.25} \cdot \frac{1}{k^2}$$
 
 **Mathematical Anti-Sybil Theorem:**

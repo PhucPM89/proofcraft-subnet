@@ -58,7 +58,7 @@ if (req.action === 'generate') {
   }
   const scores = scoreEpochSubmissions(
     baseAudit.mConstraints,
-    baseAudit.witnessAvgMs || 1,
+    baseAudit.nWires,
     envelopes
   );
   process.stdout.write(
