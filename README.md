@@ -1,12 +1,13 @@
-# ProofCraft — Bittensor Subnet (Live Finney Testnet `NetUID 734`)
+# ProofCraft v2.7 — Bittensor Subnet (Live Finney Testnet `NetUID 734`)
 
 > **Decentralized ZK-Circuit Synthesis & Adversarial R1CS Constraint-Minimization Bittensor Subnet**
-> Built for **2026 Bittensor Global Hackathon — Track 1: Build a Subnet**
+> Built for **2026 Bittensor Global Hackathon — Track 1: Build a Subnet** (Freshly built from scratch during the hackathon; zero pre-existing codebase).
 
 [![Live Finney Testnet](https://img.shields.io/badge/Bittensor_Finney_Testnet-NetUID_734_(Live_Weights)-00d4ff?style=for-the-badge)](https://proofcraft-tao.vercel.app)
 [![Subtensor EVM Chain 945](https://img.shields.io/badge/Subtensor_EVM_945-5%2F5_ZK_Epochs_Attested-10b981?style=for-the-badge)](https://proofcraft-tao.vercel.app)
-[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-30%2F30_PASS_(BN254_Jacobian_+_Worker_Sandbox)-10b981?style=for-the-badge)](#adversarial-verification-suite)
+[![Adversarial Tests](https://img.shields.io/badge/Adversarial_Proof_Suite-41%2F41_PASS_(BN254_Jacobian_+_Tonelli--Shanks)-10b981?style=for-the-badge)](#adversarial-verification-suite)
 
+- **YouTube Live Demo (1080p, 2m59s):** https://youtu.be/rQs1E5d2Mj8
 - **Live Web Arena & Real Serverless `circom2` Playground:** https://proofcraft-tao.vercel.app *(edit any `.circom` circuit live in the browser — `POST /api/verify-live` compiles it with `circom2 2.2.3` and attacks it with fresh ephemeral Schwartz-Zippel private test vectors `< 2^-240`!)*
 - **Live Bittensor Finney Testnet `NetUID`:** **`734`** (`wss://test.finney.opentensor.ai:443`) — Live Serving Miner Axon (`port 8091`) + Live On-Chain Weights (`UID 0 → UID 1: 65,535`, tx `0xbd6157b5...969f808`)
 - **Live Subtensor EVM Chain 945 Contract (`ProofCraftBountyHub.sol`):** `0xfF6Bb51009f4Fbe5C503f1540cb8Cd4Da5D4D29f` — **5/5 Commercial ZK Epochs Attested (103 R1CS Constraints Saved On-Chain)**
