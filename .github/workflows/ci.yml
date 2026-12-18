@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Test proofcraft-core (12 real circom2 adversarial tests)
+      - name: Test proofcraft-core (35 real circom2 adversarial tests)
         working-directory: packages/proofcraft-core
         run: |
           npm install --no-audit --no-fund
@@ -26,6 +26,9 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm test
+
+      - name: Syntax-check Python Bittensor v9 Neurons
+        run: python3 -m py_compile python/proofcraft/protocol.py python/neurons/validator.py python/neurons/miner.py
 
       - name: Build Next.js Live Dashboard
         working-directory: web

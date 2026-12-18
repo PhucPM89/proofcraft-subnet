@@ -400,7 +400,8 @@ export async function verifyCircuitLive(
     try {
       await execFileAsync(process.execPath, [cliJs, 'circuit.circom', '--r1cs', '--wasm', '--sym', '-o', '.'], {
         cwd: workDir,
-        timeout: 15_000,
+        timeout: 8_000,
+        maxBuffer: 512 * 1024,
         windowsHide: true,
       });
     } catch (err) {
@@ -479,6 +480,8 @@ export async function verifyCircuitLive(
     if (spec.family === 'range-bitpack') {
       const pMinus1 = (BN254_PRIME - 1n).toString();
       badInputs.push(
+        { a: '256', b: '0' },
+        { a: '0', b: '256' },
         { a: '256', b: '1' },
         { a: '1', b: '256' },
         { a: pMinus1, b: '1' },

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { Keyring } from '@polkadot/keyring';
@@ -13,12 +14,14 @@ import {
   scoreEpochSubmissions,
 } from '../packages/proofcraft-core/dist/index.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
 const RPC_WS = 'wss://test.finney.opentensor.ai:443';
 const EVM_RPC = 'https://test.chain.opentensor.ai';
 const EVM_DEPLOYER = '0xC98302d93a5F851bC31aFC75877432774B9938fF';
 
 const secrets = JSON.parse(
-  fs.readFileSync('D:/Hackathon-Bittensor/.secrets/bittensor-testnet-wallets.json', 'utf8')
+  fs.readFileSync(path.join(ROOT_DIR, '.secrets', 'bittensor-testnet-wallets.json'), 'utf8')
 );
 
 function signAndWait(api, tx, signer, label) {
@@ -286,12 +289,12 @@ record.extrinsics.bridgeToEvm = {
 };
 console.log(`Subtensor EVM ${EVM_DEPLOYER} balance: ${evmBefore} -> ${evmAfter} wei`);
 
-fs.mkdirSync('D:/Hackathon-Bittensor/deployments', { recursive: true });
+fs.mkdirSync(path.join(ROOT_DIR, 'deployments'), { recursive: true });
 fs.writeFileSync(
-  'D:/Hackathon-Bittensor/deployments/finneyTestnet.json',
+  path.join(ROOT_DIR, 'deployments', 'finneyTestnet.json'),
   JSON.stringify(record, null, 2),
   'utf8'
 );
 
 await api.disconnect();
-console.log('Saved live deployment manifest to D:/Hackathon-Bittensor/deployments/finneyTestnet.json');
+console.log('Saved live deployment manifest to deployments/finneyTestnet.json');

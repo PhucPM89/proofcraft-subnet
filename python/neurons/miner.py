@@ -46,8 +46,8 @@ def run_miner(
     min_validator_stake: float = 0.1,
     require_validator_permit: bool = True,
 ):
-    wallet = bt.wallet(name=wallet_name, hotkey=hotkey_name)
-    subtensor = bt.subtensor(network=network)
+    wallet = bt.Wallet(name=wallet_name, hotkey=hotkey_name)
+    subtensor = bt.Subtensor(network=network)
     metagraph = subtensor.metagraph(netuid=netuid)
     hotkey = wallet.hotkey.ss58_address
     # Red-Team v2.5 Fix [H2]: Thread-safe lock + commit timestamp enforcing MIN_REVEAL_DELAY_SECONDS
@@ -132,7 +132,7 @@ def run_miner(
             synapse.optimized_circom, synapse.revealed_salt = item[0], item[1]
         return synapse
 
-    axon = bt.axon(wallet=wallet, port=axon_port)
+    axon = bt.Axon(wallet=wallet, port=axon_port)
     axon.attach(forward_fn=handle_commit, blacklist_fn=blacklist_commit).attach(
         forward_fn=handle_reveal, blacklist_fn=blacklist_reveal
     )

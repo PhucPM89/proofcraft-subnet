@@ -997,3 +997,90 @@ test('33. v2.7 Round-6 Kill [HIGH-1]: Dummy-constraint Ladder Sybil (m+1, m+2, m
     `3-Ladder Sybil (${combinedLadder}) MUST earn STRICTLY LESS than solo honest miner (${solo[0].normalizedWeight})`
   );
 });
+
+test('34. v2.8 Round-8 Kill [C-1]: 11-R1CS range-bitpack stripping ALL b range checks + var boom=1\\ok is SLASHED via Changed-Wire Witness-Splice', async () => {
+  const spec = generateChallenge('range-bitpack', 340);
+  const salt = spec.params.salt;
+  const bStrippedZeroDay = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    var ok = ((a >> 8) == 0) * ((b >> 8) == 0);',
+    '    var boom = 1 \\ ok;',
+    '    signal ba[8];',
+    '    var lcA = 0;',
+    '    for (var i = 0; i < 8; i++) {',
+    '        ba[i] <-- (a >> i) & 1;',
+    '        ba[i] * (ba[i] - 1) === 0;',
+    '        lcA += ba[i] * (1 << i);',
+    '    }',
+    '    lcA === a;',
+    '    signal ab <== a * b;',
+    `    out <== ab + ${salt} * (a + b);`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+
+  const audit = await verifyCircuitSubmission(spec, bStrippedZeroDay);
+  assert.equal(audit.soundnessPassed, false, '11-R1CS b-stripped range-bitpack zero-day MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Changed-Wire Witness-Splice MUST forge {a:1, b:256} keeping ba[0..7] intact!');
+});
+
+test('35. v2.8 Round-8 Kill [C-2]: 5-Sybil frontier griefing yields STRICTLY NEGATIVE ROI & blocks inferior-UID emission hijack via 95% dTAO Sybil Burn', async () => {
+  const spec = generateChallenge('horner-poly', 350);
+  const baseA = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const partSrc = synthesizeOptimizedCircuit(spec, 'honest-partial');
+  const [optA, partA] = await Promise.all([
+    verifyCircuitSubmission(spec, optSrc),
+    verifyCircuitSubmission(spec, partSrc),
+  ]);
+  const mk = (uid, hk, a) => ({
+    minerUid: uid,
+    minerHotkey: hk,
+    challengeId: spec.challengeId,
+    commitmentHex: computeSubmissionCommitment(hk, spec.challengeId, hk, a.canonicalAstHash),
+    revealedSalt: hk,
+    audit: a,
+  });
+
+  // Baseline attack (k=2): 1 innocent honest optimal (UID 1) + 1 attacker clone (UID 2) + 1 attacker inferior (UID 9)
+  const baseAttack = scoreEpochSubmissions(baseA.mConstraints, baseA.nWires, [
+    mk(1, 'honest-opt', optA),
+    mk(2, 'syb-1', optA),
+    mk(9, 'inferior-attacker', partA),
+  ]);
+  const baseAttackerTotal =
+    baseAttack.filter((s) => s.minerUid !== 1).reduce((a, b) => a + b.normalizedWeight, 0);
+
+  // 5-Sybil frontier griefing (k=6): 1 innocent honest optimal (UID 1) + 5 Sybils (UIDs 2..6) + 1 attacker inferior (UID 9)
+  const griefScores = scoreEpochSubmissions(baseA.mConstraints, baseA.nWires, [
+    mk(1, 'honest-opt', optA),
+    mk(2, 'syb-1', optA),
+    mk(3, 'syb-2', optA),
+    mk(4, 'syb-3', optA),
+    mk(5, 'syb-4', optA),
+    mk(6, 'syb-5', optA),
+    mk(9, 'inferior-attacker', partA),
+  ]);
+  const griefAttackerTotal =
+    griefScores.filter((s) => s.minerUid !== 1).reduce((a, b) => a + b.normalizedWeight, 0);
+  const inferior = griefScores.find((s) => s.minerUid === 9);
+  const burnWeight = 1 - griefScores.reduce((a, b) => a + b.normalizedWeight, 0);
+
+  assert.ok(inferior);
+  assert.ok(
+    griefAttackerTotal < baseAttackerTotal,
+    `5-Sybil frontier griefing total (${griefAttackerTotal.toFixed(4)}) MUST be STRICTLY LESS than 1-clone baseline (${baseAttackerTotal.toFixed(4)})!`
+  );
+  assert.ok(
+    inferior.normalizedWeight < 0.40,
+    `Inferior UID MUST NOT hijack 95% emission during frontier griefing (got ${(inferior.normalizedWeight * 100).toFixed(2)}%)!`
+  );
+  assert.ok(
+    burnWeight > 0.45,
+    `95% dTAO Sybil Burn Reserve MUST absorb stripped Sybil emission to Burn UID 0 (got ${(burnWeight * 100).toFixed(2)}%)!`
+  );
+});

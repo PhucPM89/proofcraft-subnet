@@ -6,6 +6,7 @@ queries Miner Axons in two commit-reveal phases, verifies circuits with the real
 super-linear anti-Sybil Pareto weights, and submits weights on Subtensor Finney.
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -45,15 +46,16 @@ def run_core_bridge(payload: dict, timeout_sec: int = 30) -> dict:
 
 
 def run_validator(netuid: int, network: str, wallet_name: str, hotkey_name: str, alpha: float = 0.35):
-    wallet = bt.wallet(name=wallet_name, hotkey=hotkey_name)
-    subtensor = bt.subtensor(network=network)
+    wallet = bt.Wallet(name=wallet_name, hotkey=hotkey_name)
+    subtensor = bt.Subtensor(network=network)
     metagraph = subtensor.metagraph(netuid=netuid)
-    dendrite = bt.dendrite(wallet=wallet)
+    dendrite = bt.Dendrite(wallet=wallet)
 
     bt.logging.info(f"ProofCraft Validator started | netuid={netuid} | network={network} | hotkey={wallet.hotkey.ss58_address}")
     scores = np.zeros(len(metagraph.uids), dtype=np.float64)
     last_hotkeys: List[str] = list(metagraph.hotkeys)
     last_scored_epoch: int = -1
+    epoch_empty_attempts: Dict[int, int] = {}
 
     while True:
         metagraph.sync(subtensor=subtensor)
@@ -82,8 +84,21 @@ def run_validator(netuid: int, network: str, wallet_name: str, hotkey_name: str,
             continue
 
         family = FAMILIES[(epoch - 1) % len(FAMILIES)]
+        # H-1 Fix: Derive unpredictable, consensus-identical seedHex from the epoch-start Finney block hash
+        # so future challenges cannot be precomputed while all Validators keep Yuma vTrust = 1.0000.
         try:
-            challenge = run_core_bridge({"action": "generate", "family": family, "epoch": epoch})
+            epoch_start_block = max(1, epoch * tempo)
+            epoch_block_hash = str(subtensor.get_block_hash(epoch_start_block) or f"block-{epoch_start_block}")
+        except Exception:
+            epoch_block_hash = f"fallback-epoch-{epoch}"
+        seed_hex = hashlib.sha256(
+            f"proofcraft-epoch-{epoch}-{family}-{epoch_block_hash}".encode("utf-8")
+        ).hexdigest()
+
+        try:
+            challenge = run_core_bridge(
+                {"action": "generate", "family": family, "epoch": epoch, "seedHex": seed_hex}
+            )
         except Exception as gen_err:
             bt.logging.error(f"[Epoch {epoch}] Challenge generation failed: {gen_err}")
             time.sleep(12)
@@ -178,22 +193,50 @@ def run_validator(netuid: int, network: str, wallet_name: str, hotkey_name: str,
                     f"[Epoch {epoch}] UID {uid} | constraints={row['minerConstraints']}/{row['baselineConstraints']} "
                     f"({row['reductionPct']}%) | weight={row['normalizedWeight']} | {row['verdict']}"
                 )
+            # C-2 Fix: Route any unallocated 95% dTAO Sybil Burn Reserve to Subnet Owner Burn UID 0
+            epoch_sum = float(epoch_vec.sum())
+            if 0.0 < epoch_sum < 1.0 and len(epoch_vec) > 0:
+                burn_share = max(0.0, 1.0 - epoch_sum)
+                epoch_vec[0] += burn_share
+                bt.logging.info(f"[Epoch {epoch}] Routed {burn_share:.4f} Sybil Burn Reserve to Burn UID 0")
 
             scores = alpha * epoch_vec + (1.0 - alpha) * scores
             total = float(scores.sum())
             if total > 0:
                 norm = scores / total
-                # Bittensor SDK v9/v10 set_weights automatically handles CRv3 / drand timelock encryption
-                # when commit-reveal is enabled on the subnet — avoiding dangling unrevealed manual commits!
+                # H-2 Fix: Process & convert weights using official Bittensor weight_utils + version_key
+                try:
+                    proc_uids, proc_weights = bt.utils.weight_utils.process_weights_for_netuid(
+                        uids=metagraph.uids,
+                        weights=norm,
+                        netuid=netuid,
+                        subtensor=subtensor,
+                        metagraph=metagraph,
+                    )
+                    uint_uids, uint_weights = bt.utils.weight_utils.convert_weights_and_uids_for_emit(
+                        uids=proc_uids,
+                        weights=proc_weights,
+                    )
+                except Exception:
+                    uint_uids, uint_weights = metagraph.uids, norm
+
                 ok, msg = subtensor.set_weights(
                     wallet=wallet,
                     netuid=netuid,
-                    uids=metagraph.uids,
-                    weights=norm,
+                    uids=uint_uids,
+                    weights=uint_weights,
+                    version_key=200,
                     wait_for_inclusion=True,
                 )
                 bt.logging.info(f"[Epoch {epoch}] set_weights -> ok={ok} msg={msg}")
             last_scored_epoch = epoch
+        else:
+            # Bounded retry cap so unreachable miners cannot cause infinite query spam all epoch
+            attempts = epoch_empty_attempts.get(epoch, 0) + 1
+            epoch_empty_attempts[epoch] = attempts
+            if attempts >= 2:
+                last_scored_epoch = epoch
+                epoch_empty_attempts.pop(epoch, None)
 
         time.sleep(24)
 

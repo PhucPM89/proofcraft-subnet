@@ -4,6 +4,7 @@ import { verifyCircuitLive } from '@/lib/proofcraft/verifier';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 25;
 
 const ALLOWED_FAMILIES = new Set<CircuitFamily>([
   'horner-poly',
@@ -16,10 +17,23 @@ const ALLOWED_FAMILIES = new Set<CircuitFamily>([
 let inFlightVerifications = 0;
 const MAX_CONCURRENT_VERIFICATIONS = 4;
 const ipLastHit = new Map<string, number>();
+const MAX_TRACKED_IPS = 500;
 const IP_COOLDOWN_MS = 1500;
+const MAX_BODY_BYTES = 24_576;
+
+function extractClientIp(request: Request): string {
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return 'local';
+}
 
 export async function POST(request: Request) {
-  const clientIp = (request.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
+  const clientIp = extractClientIp(request);
   const now = Date.now();
   const prevHit = ipLastHit.get(clientIp) || 0;
   if (now - prevHit < IP_COOLDOWN_MS) {
@@ -28,7 +42,13 @@ export async function POST(request: Request) {
       { status: 429 }
     );
   }
-  if (ipLastHit.size > 500) ipLastHit.clear();
+  // LRU-style oldest-entry eviction (prevents 501-IP map-wipe bypass!)
+  if (ipLastHit.has(clientIp)) {
+    ipLastHit.delete(clientIp);
+  } else if (ipLastHit.size >= MAX_TRACKED_IPS) {
+    const oldestKey = ipLastHit.keys().next().value;
+    if (oldestKey !== undefined) ipLastHit.delete(oldestKey);
+  }
   ipLastHit.set(clientIp, now);
 
   if (inFlightVerifications >= MAX_CONCURRENT_VERIFICATIONS) {
@@ -37,11 +57,33 @@ export async function POST(request: Request) {
       { status: 429 }
     );
   }
+
+  const contentLength = Number(request.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json(
+      { liveCompiled: false, error: 'Request payload exceeds 24 KiB limit' },
+      { status: 413 }
+    );
+  }
+
   inFlightVerifications++;
   try {
+    let rawText: string;
+    try {
+      rawText = await request.text();
+    } catch {
+      return NextResponse.json({ liveCompiled: false, error: 'Unable to read request body' }, { status: 400 });
+    }
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { liveCompiled: false, error: 'Request payload exceeds 24 KiB limit' },
+        { status: 413 }
+      );
+    }
+
     let body: { family?: string; epoch?: number; circomSource?: string };
     try {
-      body = (await request.json()) as { family?: string; epoch?: number; circomSource?: string };
+      body = JSON.parse(rawText) as { family?: string; epoch?: number; circomSource?: string };
     } catch {
       return NextResponse.json({ liveCompiled: false, error: 'Malformed JSON body' }, { status: 400 });
     }
@@ -50,9 +92,11 @@ export async function POST(request: Request) {
     if (!ALLOWED_FAMILIES.has(family)) {
       return NextResponse.json({ error: 'Invalid ZK circuit family' }, { status: 400 });
     }
-    const epoch = Number.isInteger(body.epoch) && (body.epoch as number) > 0 ? (body.epoch as number) : 1;
+    const epoch = Number.isInteger(body.epoch) && (body.epoch as number) > 0 && (body.epoch as number) <= 100_000
+      ? (body.epoch as number)
+      : 1;
     const circomSource = typeof body.circomSource === 'string' ? body.circomSource : '';
-    if (!circomSource.trim() || circomSource.length > 16_000) {
+    if (!circomSource.trim() || Buffer.byteLength(circomSource, 'utf8') > 16_000) {
       return NextResponse.json(
         { error: 'circomSource must be non-empty and <= 16,000 bytes' },
         { status: 400 }
@@ -76,10 +120,11 @@ export async function POST(request: Request) {
       audit,
     });
   } catch (err) {
+    console.error('[verify-live] unexpected error:', err);
     return NextResponse.json(
       {
         liveCompiled: false,
-        error: err instanceof Error ? err.message : 'Live verification failed',
+        error: 'Live verification service encountered an internal error',
       },
       { status: 500 }
     );

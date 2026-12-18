@@ -40,7 +40,6 @@
       "txHash": "0x9a485a62e367ae9742bc93ee5f2e7211b5c0ccbe13554dd27c053b469243d152",
       "blockHash": "0xbfbb47425c48c3bafa214d160b0de40df0ef81d501af3ae35c65daabadd0bd85"
     },
-    "weightsNote": "Live on-chain weights set for UID 1 (u16Weight=65535) at block 0x3299d69bb479ba8cb47a370224310b7abcd82117b9ec33dc4f0cb48f361b3937",
     "bridgeToEvm": {
       "txHash": "0x5477f17f8ae45ea2517aad27d398c776234b42a417d99856db2593e73241a18c",
       "blockHash": "0x97b5540cdadd382a40e048d2fde6064e29d59477d0151f1caa0a415b3a5a5d53",
@@ -49,8 +48,8 @@
       "evmBalanceAfterWei": "249999500000000000"
     },
     "setMinAllowedWeights": {
-      "txHash": "0x09c41ae6ae9fea23078a3d9b19e3f8176741260427b79c7818554885a76bcf0c",
-      "blockHash": "0x406fe963ab7e25145693aeedd3939d192d6fd34be733b03c52dfafcb5ddc9645"
+      "txHash": "0x1e29fa164a835f09989b6fe66bc0b120f0a8df9648ccb517c2da801babc1c5ab",
+      "blockHash": "0x5193a9250532e78610280f9d9cd33aae595daa4678be727f4acf648505ea887f"
     },
     "fundMinerHotkey": {
       "txHash": "0xb5eb832c43922392ef6c60179b4c49ddaf861d569edf594c69ba082d2730954e",
@@ -61,8 +60,8 @@
       "blockHash": "0x05e198a2ea640aff404cea423243fb0554ba8d4fe1954dabe12894b5bce265ba"
     },
     "setWeights": {
-      "txHash": "0xbd6157b5b8a14aa5c2a7523db7232fd1572678a09b60cd8a92a0160b9969f808",
-      "blockHash": "0x3299d69bb479ba8cb47a370224310b7abcd82117b9ec33dc4f0cb48f361b3937",
+      "txHash": "0x8400eef0c68d3179642960cf43d637262dafd57cb8e78d9fedf346fc4d12d5b3",
+      "blockHash": "0x244953db8d369a0f52596613bcecf14c64251501830fca1745d22556fd8c537b",
       "uid": 1,
       "u16Weight": 65535
     }
@@ -160,7 +159,7 @@
     "placeholder2": "0"
   },
   "validatorPermit": [
-    false,
+    true,
     false
   ]
 }

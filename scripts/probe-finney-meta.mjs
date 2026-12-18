@@ -1,10 +1,14 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { blake2AsU8a, encodeAddress } from '@polkadot/util-crypto';
 import { hexToU8a, stringToU8a, u8aConcat } from '@polkadot/util';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
 const secrets = JSON.parse(
-  fs.readFileSync('D:/Hackathon-Bittensor/.secrets/bittensor-testnet-wallets.json', 'utf8')
+  fs.readFileSync(path.join(ROOT_DIR, '.secrets', 'bittensor-testnet-wallets.json'), 'utf8')
 );
 const evmAddr = '0xC98302d93a5F851bC31aFC75877432774B9938fF';
 

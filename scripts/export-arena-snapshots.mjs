@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   generateChallenge,
   synthesizeOptimizedCircuit,
@@ -7,6 +8,9 @@ import {
   computeSubmissionCommitment,
   scoreEpochSubmissions,
 } from '../packages/proofcraft-core/dist/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
 
 const FAMILIES = [
   'horner-poly',
@@ -133,14 +137,14 @@ for (let i = 0; i < FAMILIES.length; i++) {
   console.log(`[OK] Snapshot ${family}: baseline=${baseAudit.mConstraints} -> optimal=${optSub.audit.mConstraints} (-${scored[0].reductionPct}%)`);
 }
 
-fs.mkdirSync('D:/Hackathon-Bittensor/web/src/data', { recursive: true });
+fs.mkdirSync(path.join(ROOT_DIR, 'web', 'src', 'data'), { recursive: true });
 fs.writeFileSync(
-  'D:/Hackathon-Bittensor/web/src/data/arena-snapshots.json',
+  path.join(ROOT_DIR, 'web', 'src', 'data', 'arena-snapshots.json'),
   JSON.stringify(out, null, 2),
   'utf8'
 );
 fs.copyFileSync(
-  'D:/Hackathon-Bittensor/deployments/finneyTestnet.json',
-  'D:/Hackathon-Bittensor/web/src/data/finney-deployment.json'
+  path.join(ROOT_DIR, 'deployments', 'finneyTestnet.json'),
+  path.join(ROOT_DIR, 'web', 'src', 'data', 'finney-deployment.json')
 );
 console.log('Exported verified circom2 snapshots to web/src/data/');

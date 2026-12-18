@@ -1,13 +1,17 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { Keyring } from '@polkadot/keyring';
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
 const NETUID = 734;
 const secrets = JSON.parse(
-  fs.readFileSync('D:/Hackathon-Bittensor/.secrets/bittensor-testnet-wallets.json', 'utf8')
+  fs.readFileSync(path.join(ROOT_DIR, '.secrets', 'bittensor-testnet-wallets.json'), 'utf8')
 );
-const manifestPath = 'D:/Hackathon-Bittensor/deployments/finneyTestnet.json';
+const manifestPath = path.join(ROOT_DIR, 'deployments', 'finneyTestnet.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
 function signAndWait(api, tx, signer, label) {
@@ -102,9 +106,15 @@ try {
   // Check weights storage anyway
 }
 
-const onChainWeights = await api.query.subtensorModule.weights(NETUID, 0);
-console.log('On-chain weights for UID 0:', onChainWeights.toHuman());
+const [onChainWeights, vPermitAfter, activeAfter] = await Promise.all([
+  api.query.subtensorModule.weights(NETUID, 0),
+  api.query.subtensorModule.validatorPermit(NETUID),
+  api.query.subtensorModule.active(NETUID),
+]);
+console.log('On-chain weights for UID 0:', onChainWeights.toHuman(), '| validatorPermit:', vPermitAfter.toHuman(), '| active:', activeAfter.toHuman());
 manifest.onChainWeightsUid0 = onChainWeights.toHuman();
+manifest.validatorPermit = vPermitAfter.toHuman();
 
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+fs.copyFileSync(manifestPath, path.join(ROOT_DIR, 'web', 'src', 'data', 'finney-deployment.json'));
 await api.disconnect();

@@ -572,6 +572,8 @@ export async function verifyCircuitSubmission(
       const randA = randomOutOfRangeBigInt(257n, 1_000_000_000n).toString();
       const randB = randomOutOfRangeBigInt(257n, 1_000_000_000n).toString();
       badInputs.push(
+        { a: '256', b: '0' },
+        { a: '0', b: '256' },
         { a: '256', b: '1' },
         { a: '1', b: '256' },
         { a: pMinus1, b: '1' },

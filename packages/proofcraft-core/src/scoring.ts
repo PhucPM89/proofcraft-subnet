@@ -131,6 +131,8 @@ export function scoreEpochSubmissions(
     clusterSizes.set(root, (clusterSizes.get(root) ?? 0) + 1);
   });
 
+  let sybilBurnRaw = 0;
+
   const rawScores: MinerEpochScore[] = submissions.map((sub, idx) => {
     const { isDuplicateHotkey, commitValid, soundAndComplete, strictlyImproved } = verifiedFlags[idx];
     const reductionPct =
@@ -226,9 +228,21 @@ export function scoreEpochSubmissions(
       Number.isFinite(bestValidConstraints) && sub.audit.mConstraints > bestValidConstraints
         ? Math.pow(bestValidConstraints / sub.audit.mConstraints, 6)
         : 1;
-    const rawScore = Number(
-      (Math.pow(reductionRatio, 1.5) * Math.pow(wireFactor, 0.25) * sybilPenalty * frontierFactor).toFixed(6)
-    );
+    const unpenalized = Math.pow(reductionRatio, 1.5) * Math.pow(wireFactor, 0.25) * frontierFactor;
+    const rawScore = Number((unpenalized * sybilPenalty).toFixed(6));
+
+    // Round-8 CRIT-2 Fix: 95% dTAO Sybil Burn Reserve!
+    // When `k > 1` Sybils clone a circuit, the stripped emission `Q * (1 - 1/k)` is 95% BURNED
+    // (routed to Bittensor Burn UID 0) instead of redistributed to inferior circuits!
+    // Mathematical guarantee:
+    //   1. `k` Sybils earn strictly less than 1 honest miner (`1/k` decay + burn).
+    //   2. Spawning `k-1` Sybil clones to grief the frontier while holding an inferior `(m+1)` UID
+    //      yields STRICTLY MONOTONICALLY DECREASING total emission for ALL `k >= 2` (impossible to hijack 95%!).
+    //   3. Remaining 5% rewards unique honest non-cloning miners.
+    if (dupSize > 1) {
+      const memberStripped = unpenalized / dupSize - unpenalized / (dupSize * dupSize);
+      sybilBurnRaw += 0.95 * memberStripped;
+    }
 
     return {
       minerUid: sub.minerUid,
@@ -242,14 +256,15 @@ export function scoreEpochSubmissions(
       rawScore,
       normalizedWeight: 0,
       u16Weight: 0,
-      verdict: dupSize > 1 ? `PENALIZED_SYBIL_CLUSTER (1/${dupSize}^2)` : 'VERIFIED_OPTIMAL_PASS',
+      verdict: dupSize > 1 ? `PENALIZED_SYBIL_CLUSTER (1/${dupSize}^2 + 95% Burn)` : 'VERIFIED_OPTIMAL_PASS',
     };
   });
 
   const totalRaw = rawScores.reduce((acc, s) => acc + s.rawScore, 0);
-  if (totalRaw > 0) {
+  const denom = totalRaw + sybilBurnRaw;
+  if (denom > 0) {
     for (const s of rawScores) {
-      s.normalizedWeight = Number((s.rawScore / totalRaw).toFixed(6));
+      s.normalizedWeight = Number((s.rawScore / denom).toFixed(6));
       s.u16Weight = Math.min(65535, Math.round(s.normalizedWeight * 65535));
     }
   }

@@ -780,7 +780,7 @@ export function trySynthesizeOutOfDomainWitness(
     return true;
   };
 
-  let remainingNodes = 64;
+  let remainingNodes = 512;
   const search = (w: bigint[], known: Uint8Array): bigint[] | null => {
     if (remainingNodes-- <= 0) return null;
     if (!propagate(w, known)) return null;
@@ -856,29 +856,37 @@ export function trySynthesizeOutOfDomainWitness(
     return null;
   };
 
-  // Round-6 CRIT-1 Stage-0 Direct Witness-Splice Attack (O(m) instant kill!):
-  // Reuses valid decoupled/gadget wire assignments from `honestWitnesses` while replacing only
-  // the out-of-domain input wires + re-solving output/input-dependent wires!
+  // Round-8 CRIT-1 Stage-0 Changed-Wire Witness-Splice Attack (O(m) instant kill!):
+  // Per honest witness `hw`, ONLY invalidate constraints touching inputs that ACTUALLY changed
+  // (`hw[wid] !== initW[wid]`), preserving unchanged bit-decompositions (e.g., `ba[0..7]` when
+  // `a=1` is unchanged while `b=256` is out-of-range) so stripped range checks collapse in <0.1ms!
   if (honestWitnesses.length > 0 && badInputWires.size > 0) {
-    const depWires = new Set<number>();
-    for (let o = 1; o <= r1cs.nPubOut && o < r1cs.nWires; o++) depWires.add(o);
-    for (const con of r1cs.constraints) {
-      let touchesBad = false;
-      const ws: number[] = [];
-      for (const t of [...con.a, ...con.b, ...con.c]) {
-        if (t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n) {
-          ws.push(t.wireId);
-          if (badInputWires.has(t.wireId)) touchesBad = true;
-        }
-      }
-      if (touchesBad) {
-        for (const wid of ws) {
-          if (!badInputWires.has(wid)) depWires.add(wid);
-        }
-      }
-    }
-    for (const hw of honestWitnesses.slice(0, 4)) {
+    for (const hw of honestWitnesses.slice(0, 6)) {
       if (hw.length !== r1cs.nWires) continue;
+      const changedInputs = new Set<number>();
+      for (const wid of badInputWires) {
+        if (hw[wid] !== initW[wid]) changedInputs.add(wid);
+      }
+      if (changedInputs.size === 0) continue;
+
+      const depWires = new Set<number>();
+      for (let o = 1; o <= r1cs.nPubOut && o < r1cs.nWires; o++) depWires.add(o);
+      for (const con of r1cs.constraints) {
+        let touchesChanged = false;
+        const ws: number[] = [];
+        for (const t of [...con.a, ...con.b, ...con.c]) {
+          if (t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n) {
+            ws.push(t.wireId);
+            if (changedInputs.has(t.wireId)) touchesChanged = true;
+          }
+        }
+        if (touchesChanged) {
+          for (const wid of ws) {
+            if (!badInputWires.has(wid)) depWires.add(wid);
+          }
+        }
+      }
+
       const wSplice = hw.slice();
       const kSplice = new Uint8Array(r1cs.nWires).fill(1);
       wSplice[0] = 1n;

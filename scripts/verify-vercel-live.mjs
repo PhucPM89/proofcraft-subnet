@@ -1,9 +1,15 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const arena = JSON.parse(fs.readFileSync('D:/Hackathon-Bittensor/web/src/data/arena-snapshots.json', 'utf8'));
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+const arena = JSON.parse(fs.readFileSync(path.join(repoRoot, 'web/src/data/arena-snapshots.json'), 'utf8'));
 const url = 'https://proofcraft-tao.vercel.app/api/verify-live';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 for (let i = 0; i < arena.families.length; i++) {
+  if (i > 0) await sleep(1650);
   const f = arena.families[i];
   const r = await fetch(url, {
     method: 'POST',
@@ -11,6 +17,10 @@ for (let i = 0; i < arena.families.length; i++) {
     body: JSON.stringify({ family: f.family, epoch: i + 1, circomSource: f.strategies[0].circomSource }),
   });
   const j = await r.json();
+  if (!j.audit) {
+    console.error('[HONEST FAIL]', f.family, 'HTTP', r.status, j);
+    process.exit(1);
+  }
   console.log(
     '[HONEST]',
     f.family,
@@ -24,7 +34,8 @@ for (let i = 0; i < arena.families.length; i++) {
   if (!j.audit.soundnessPassed) process.exit(1);
 }
 
-// Live test of Asymmetric `b=256` stripped range-bitpack exploit
+// Live test of C-1: 11-R1CS b-stripped range-bitpack + var boom=1\ok zero-day MUST BE SLASHED!
+await sleep(1650);
 const rbSrc = arena.families[2].strategies[0].circomSource;
 const saltMatch = rbSrc.match(/out <== ab \+ (\d+)/);
 const salt = saltMatch ? saltMatch[1] : '20';
@@ -34,6 +45,8 @@ const asymB = [
   '    signal input a;',
   '    signal input b;',
   '    signal output out;',
+  '    var ok = ((a >> 8) == 0) * ((b >> 8) == 0);',
+  '    var boom = 1 \\ ok;',
   '    signal ba[8];',
   '    var lcA = 0;',
   '    for (var i = 0; i < 8; i++) {',
@@ -55,19 +68,19 @@ const rB = await fetch(url, {
 });
 const jB = await rB.json();
 console.log(
-  '[ASYM b=256]',
+  '[C-1 11-R1CS b-stripped + 1\\ok]',
   'HTTP',
   rB.status,
   `ms=${jB.totalMs}`,
-  `R1CS=${jB.audit.mConstraints}`,
-  `tier1=${jB.audit.completenessPassed}`,
-  `jac=${jB.audit.jacobianOutputUniquenessPassed}`,
-  `bounds=${jB.audit.outOfDomainBoundaryRejected}`,
-  `slash=${jB.audit.slashReason}`
+  `R1CS=${jB.audit?.mConstraints}`,
+  `sound=${jB.audit?.soundnessPassed}`,
+  `bounds=${jB.audit?.outOfDomainBoundaryRejected}`,
+  `slash=${jB.audit?.slashReason}`
 );
-if (jB.audit.soundnessPassed || jB.audit.outOfDomainBoundaryRejected) process.exit(1);
+if (!jB.audit || jB.audit.soundnessPassed || jB.audit.outOfDomainBoundaryRejected) process.exit(1);
 
 // Live test of 3-line `link <== x*ghost + (0&1)` zero-day
+await sleep(1650);
 const zd = arena.families[0].strategies.find((s) => s.id === 'cheat-ghost-wire');
 const rZ = await fetch(url, {
   method: 'POST',
@@ -80,12 +93,11 @@ console.log(
   'HTTP',
   rZ.status,
   `ms=${jZ.totalMs}`,
-  `R1CS=${jZ.audit.mConstraints}`,
-  `tier1=${jZ.audit.completenessPassed}`,
-  `jac=${jZ.audit.jacobianOutputUniquenessPassed}`,
-  `wPlusDeltaForged=${jZ.audit.jacobianTangentForgeryFound}`,
-  `slash=${jZ.audit.slashReason}`
+  `R1CS=${jZ.audit?.mConstraints}`,
+  `sound=${jZ.audit?.soundnessPassed}`,
+  `wPlusDeltaForged=${jZ.audit?.jacobianTangentForgeryFound}`,
+  `slash=${jZ.audit?.slashReason}`
 );
-if (jZ.audit.soundnessPassed || !jZ.audit.jacobianTangentForgeryFound) process.exit(1);
+if (!jZ.audit || jZ.audit.soundnessPassed || !jZ.audit.jacobianTangentForgeryFound) process.exit(1);
 
-console.log('\n[PASS] ALL 5/5 HONEST + ASYMMETRIC b=256 + 0-DAY x*ghost VERIFIED LIVE ON VERCEL v2.2!');
+console.log('\n[PASS] ALL 5/5 HONEST + C-1 11-R1CS ZERO-DAY + x*ghost VERIFIED LIVE ON VERCEL v2.8!');

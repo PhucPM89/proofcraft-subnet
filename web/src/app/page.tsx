@@ -127,10 +127,26 @@ const HARD_GATE_AUDIT_FINDINGS = [
   {
     id: 'HG1-05',
     severity: 'MEDIUM',
-    title: 'Finney Commit-Reveal Weights & Live Axon/Weight Submission',
+    title: 'Finney v9 Weight Pipeline & On-Chain Block-Hash Entropy',
     exploit:
-      'New Finney subnets enable Commit-Reveal by default and enforce 100-block weight rate limits.',
-    fix: 'Added dynamic `commit_reveal_enabled` handling in `validator.py`, served Miner Axon on port 8091, and landed real live `setWeights(734, [1], [65535])` on-chain.',
+      'Legacy lowercase Bittensor v8 APIs and raw set_weights break on Bittensor v9+, while deterministic epoch-only seeds allow precomputation.',
+    fix: 'Upgraded `validator.py` & `miner.py` to Bittensor v9 PascalCase SDK, derived epoch seeds from on-chain `subtensor.get_block_hash(epoch * tempo)`, normalized via `weight_utils`, and landed live `setWeights(734, [1], [65535])` on-chain.',
+  },
+  {
+    id: 'HG2-01',
+    severity: 'CRITICAL',
+    title: 'Selective Witness-Splice Against Asymmetric Range-Bitpack Stripping',
+    exploit:
+      'An 11-R1CS `range-bitpack` cheat strips all `b` bit-constraints while keeping `a` bits and `var boom = 1 \\ ok` so native WASM aborts on `b=256` and naive DFS exhausts its node budget.',
+    fix: 'Upgraded Stage-0 Witness-Splice to preserve unchanged `ba[0..7]` wires (invalidating only constraints touching changed inputs) and raised DFS budget to 512 nodes + independent `a=256`/`b=256` probes. Verified in Test #34.',
+  },
+  {
+    id: 'HG2-02',
+    severity: 'CRITICAL',
+    title: '95% dTAO Sybil Burn Reserve Against Frontier-Griefing Hijacks',
+    exploit:
+      'Re-normalizing stripped `1/k^2` Sybil penalties into the remaining pool let an attacker clone an honest `m`-constraint winner across `k` Sybils to hijack 95%+ emission on an inferior `(m+1)` UID.',
+    fix: 'Routed 95% of stripped duplicate-cluster penalties into Bittensor Burn UID 0 (`denom = totalRaw + sybilBurnRaw`), making `k`-Sybil frontier griefing strictly monotonically unprofitable for all `k >= 2`. Verified in Test #35.',
   },
 ];
 
@@ -231,13 +247,18 @@ export default function ProofCraftDashboard() {
     const rOpt = optimalReduction / 100;
     const rPart = partialReduction / 100;
     const baseOptRaw = Math.pow(rOpt, 1.5);
-    const partialRaw = Math.pow(rPart, 1.5);
+    const frontierDecay = Math.pow((1 - rOpt) / Math.max(0.01, 1 - rPart), 6);
+    const partialUncapped = Math.pow(rPart, 1.5) * frontierDecay;
+    const soloPartialRaw = Math.min(partialUncapped, baseOptRaw * 0.5);
 
-    const soloShare = baseOptRaw / (baseOptRaw + partialRaw);
+    const soloShare = baseOptRaw / (baseOptRaw + soloPartialRaw);
     const perCloneRaw = baseOptRaw / (sybilClones * sybilClones);
     const totalSybilRaw = sybilClones * perCloneRaw;
-    const combinedSybilShare = totalSybilRaw / (totalSybilRaw + partialRaw);
-    const honestPartialShare = partialRaw / (totalSybilRaw + partialRaw);
+    // 95% dTAO Sybil Burn Reserve (v2.8 C-2): stripped duplicate penalty is routed to Burn UID 0
+    const sybilBurnRaw = sybilClones > 1 ? 0.95 * baseOptRaw * (1 - 1 / sybilClones) : 0;
+    const denom = totalSybilRaw + partialUncapped + sybilBurnRaw;
+    const combinedSybilShare = totalSybilRaw / denom;
+    const honestPartialShare = partialUncapped / denom;
     const sybilDeltaPct = (combinedSybilShare - soloShare) * 100;
 
     return {
@@ -275,7 +296,7 @@ export default function ProofCraftDashboard() {
       block: deploymentData.extrinsics.startCall.blockHash,
     },
     {
-      label: 'addStake (Validator 0.5 tTAO -> 191.89 α)',
+      label: 'addStake (Validator 0.5 tTAO -> 2,764.64 α live)',
       chain: 'Finney Testnet',
       tx: deploymentData.extrinsics.addStakeValidator.txHash,
       block: deploymentData.extrinsics.addStakeValidator.blockHash,
@@ -323,7 +344,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.7</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.8</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -348,6 +369,15 @@ export default function ProofCraftDashboard() {
                 ? `Block #${liveState.blockNumber.toLocaleString()}`
                 : 'Refresh Live RPC'}
             </button>
+            <a
+              href="https://youtu.be/rQs1E5d2Mj8"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 transition"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Watch 3m Demo
+            </a>
             <a
               href="https://github.com/PhucPM89/proofcraft-subnet"
               target="_blank"
@@ -424,7 +454,7 @@ export default function ProofCraftDashboard() {
               {liveState?.attestationCount ?? 5} / 5 Epochs
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
-              103 R1CS Saved On-Chain · {liveState?.totalBuybackAccruedTao ?? '0.0020'} tTAO Buyback
+              {liveState?.totalConstraintsSaved ?? 21} Bounty + 103 Attested R1CS · {liveState?.totalBuybackAccruedTao ?? '0.0020'} tTAO
             </div>
           </div>
 
@@ -433,7 +463,7 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">41 / 41 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">43 / 43 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
               Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
@@ -464,7 +494,7 @@ export default function ProofCraftDashboard() {
                   <div className="flex justify-between py-2 border-b border-slate-800/80">
                     <span className="text-slate-400">UID 0 · Validator Hotkey</span>
                     <span className="text-emerald-300">
-                      {shortHash(deploymentData.wallets.validatorHotkey, 12, 8)} (191.89 α)
+                      {shortHash(deploymentData.wallets.validatorHotkey, 12, 8)} (2,764.64 α · Permit)
                     </span>
                   </div>
                   <div className="flex justify-between py-2 border-b border-slate-800/80">
