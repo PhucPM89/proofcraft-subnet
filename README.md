@@ -66,8 +66,8 @@ flowchart LR
 
 ---
 
-## 4. Adversarial Verification Suite (`39 / 39 PASS`)
-- **Core Subnet Engine (`packages/proofcraft-core` — 31/31 PASS):**
+## 4. Adversarial Verification Suite (`41 / 41 PASS`)
+- **Core Subnet Engine (`packages/proofcraft-core` — 33/33 PASS):**
   ```bash
   cd packages/proofcraft-core && npm install && npm test
   ```

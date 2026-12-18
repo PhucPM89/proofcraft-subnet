@@ -109,8 +109,47 @@ export function computeCanonicalAstHash(circomSource: string): string {
  * AND zero-cost linear-term shifts `(A + c1)*(B + c2) === C + c2*A + c1*B + c1*c2`!
  */
 export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
+  // Round-6 HIGH-1 FIX: Iteratively prune dead sink intermediate wires (wires `w > nPubOut + nPubIn + nPrvIn`
+  // appearing in only 1 constraint) AND any disconnected non-output components!
+  // Completely strips dummy-constraint Ladder Sybil padding (`signal d1 <== x*x; signal d2 <== d1*x;`)
+  // so Ladder Sybils collapse into the EXACT SAME R1CS topology cluster (`1 / k^2` super-linear penalty)!
+  const ioCutoff = r1cs.nPubOut + r1cs.nPubIn + r1cs.nPrvIn;
+  const conWires = r1cs.constraints.map((c) => {
+    const ws = new Set<number>();
+    for (const t of [...c.a, ...c.b, ...c.c]) {
+      if (t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n) ws.add(t.wireId);
+    }
+    return ws;
+  });
+  const alive = new Uint8Array(r1cs.constraints.length).fill(1);
+  let pruned = true;
+  while (pruned) {
+    pruned = false;
+    const wireConCount = new Int32Array(r1cs.nWires);
+    for (let i = 0; i < r1cs.constraints.length; i++) {
+      if (!alive[i]) continue;
+      for (const wid of conWires[i]) wireConCount[wid]++;
+    }
+    for (let i = 0; i < r1cs.constraints.length; i++) {
+      if (!alive[i]) continue;
+      let hasDeadSink = false;
+      for (const wid of conWires[i]) {
+        if (wid > ioCutoff && wireConCount[wid] === 1) {
+          hasDeadSink = true;
+          break;
+        }
+      }
+      if (hasDeadSink) {
+        alive[i] = 0;
+        pruned = true;
+      }
+    }
+  }
+  const activeConstraints = r1cs.constraints.filter((_, i) => alive[i] === 1);
+  const effectiveConstraints = activeConstraints.length > 0 ? activeConstraints : r1cs.constraints;
+
   const quadDeg = new Int32Array(r1cs.nWires);
-  for (const c of r1cs.constraints) {
+  for (const c of effectiveConstraints) {
     const aNonConst = c.a.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
     const bNonConst = c.b.filter((t) => t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n);
     if (aNonConst.length > 0 && bNonConst.length > 0) {
@@ -130,7 +169,7 @@ export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
       .map((t) => `${roleOf(t.wireId)}${quadDeg[t.wireId]}`)
       .sort()
       .join('.');
-  const sigs = r1cs.constraints
+  const sigs = effectiveConstraints
     .map((c) => {
       const aSig = lcQuadSig(c.a);
       const bSig = lcQuadSig(c.b);
@@ -147,7 +186,7 @@ export function computeR1csTopologyHash(r1cs: ParsedR1cs): string {
     .filter((d) => d > 0)
     .sort((x, y) => x - y)
     .join(',');
-  const summary = `o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${r1cs.mConstraints}|qd=${activeQuadDeg}|${sigs}`;
+  const summary = `o=${r1cs.nPubOut}|i=${r1cs.nPubIn + r1cs.nPrvIn}|m=${effectiveConstraints.length}|qd=${activeQuadDeg}|${sigs}`;
   return crypto.createHash('sha256').update(summary).digest('hex');
 }
 
@@ -671,7 +710,7 @@ export async function verifyCircuitSubmission(
         if (satBad.satisfied) badAccepted = true;
       }
       if (!badAccepted) {
-        const algForge = trySynthesizeOutOfDomainWitness(r1cs, symMap, badInputs[bIdx]);
+        const algForge = trySynthesizeOutOfDomainWitness(r1cs, symMap, badInputs[bIdx], honestWitnesses);
         if (algForge.forged) badAccepted = true;
       }
       if (badAccepted) {

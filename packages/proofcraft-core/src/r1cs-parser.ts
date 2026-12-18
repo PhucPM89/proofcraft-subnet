@@ -573,7 +573,8 @@ function modSqrtPrime(n: bigint, p: bigint): bigint | null {
 export function trySynthesizeOutOfDomainWitness(
   r1cs: ParsedR1cs,
   symMap: Map<string, number>,
-  badInput: Record<string, string | string[]>
+  badInput: Record<string, string | string[]>,
+  honestWitnesses: bigint[][] = []
 ): { forged: boolean; witness?: bigint[] } {
   const p = r1cs.prime;
   const initW = new Array<bigint>(r1cs.nWires).fill(0n);
@@ -581,6 +582,7 @@ export function trySynthesizeOutOfDomainWitness(
   initW[0] = 1n;
   initKnown[0] = 1;
 
+  const badInputWires = new Set<number>();
   for (const [key, val] of Object.entries(badInput)) {
     if (Array.isArray(val)) {
       for (let i = 0; i < val.length; i++) {
@@ -588,6 +590,7 @@ export function trySynthesizeOutOfDomainWitness(
         if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
           initW[wid] = modNorm(BigInt(val[i]), p);
           initKnown[wid] = 1;
+          badInputWires.add(wid);
         }
       }
     } else {
@@ -595,6 +598,7 @@ export function trySynthesizeOutOfDomainWitness(
       if (wid !== undefined && wid > 0 && wid < r1cs.nWires) {
         initW[wid] = modNorm(BigInt(val), p);
         initKnown[wid] = 1;
+        badInputWires.add(wid);
       }
     }
   }
@@ -827,20 +831,70 @@ export function trySynthesizeOutOfDomainWitness(
       return null;
     }
 
-    // Fallback: instantiate next free unknown wire at 0n
+    // Fallback: instantiate next free unknown wire using [0n, 1n, ...honestWitnessValues]
+    // Round-6 CRIT-1 FIX: Trying honest witness wire values immediately defeats non-zero-root
+    // coupled polynomial gadgets (e.g. v0 = (b0+2)^2 in {4, 9}) of arbitrary degree!
     for (let u = 1; u < r1cs.nWires; u++) {
       if (!known[u]) {
-        const wNext = w.slice();
-        const kNext = known.slice();
-        wNext[u] = 0n;
-        kNext[u] = 1;
-        const found = search(wNext, kNext);
-        if (found) return found;
+        const cands: bigint[] = [0n, 1n];
+        for (const hw of honestWitnesses.slice(0, 4)) {
+          if (u < hw.length && !cands.includes(hw[u])) {
+            cands.push(hw[u]);
+          }
+        }
+        for (const cv of cands) {
+          const wNext = w.slice();
+          const kNext = known.slice();
+          wNext[u] = cv;
+          kNext[u] = 1;
+          const found = search(wNext, kNext);
+          if (found) return found;
+        }
         break;
       }
     }
     return null;
   };
+
+  // Round-6 CRIT-1 Stage-0 Direct Witness-Splice Attack (O(m) instant kill!):
+  // Reuses valid decoupled/gadget wire assignments from `honestWitnesses` while replacing only
+  // the out-of-domain input wires + re-solving output/input-dependent wires!
+  if (honestWitnesses.length > 0 && badInputWires.size > 0) {
+    const depWires = new Set<number>();
+    for (let o = 1; o <= r1cs.nPubOut && o < r1cs.nWires; o++) depWires.add(o);
+    for (const con of r1cs.constraints) {
+      let touchesBad = false;
+      const ws: number[] = [];
+      for (const t of [...con.a, ...con.b, ...con.c]) {
+        if (t.wireId > 0 && t.wireId < r1cs.nWires && t.coeff !== 0n) {
+          ws.push(t.wireId);
+          if (badInputWires.has(t.wireId)) touchesBad = true;
+        }
+      }
+      if (touchesBad) {
+        for (const wid of ws) {
+          if (!badInputWires.has(wid)) depWires.add(wid);
+        }
+      }
+    }
+    for (const hw of honestWitnesses.slice(0, 4)) {
+      if (hw.length !== r1cs.nWires) continue;
+      const wSplice = hw.slice();
+      const kSplice = new Uint8Array(r1cs.nWires).fill(1);
+      wSplice[0] = 1n;
+      for (const wid of badInputWires) {
+        wSplice[wid] = initW[wid];
+        kSplice[wid] = 1;
+      }
+      for (const wid of depWires) {
+        wSplice[wid] = 0n;
+        kSplice[wid] = 0;
+      }
+      if (propagate(wSplice, kSplice) && checkR1csSatisfaction(r1cs, wSplice).satisfied) {
+        return { forged: true, witness: wSplice };
+      }
+    }
+  }
 
   const forgedW = search(initW, initKnown);
   if (forgedW) return { forged: true, witness: forgedW };

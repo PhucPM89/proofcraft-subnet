@@ -934,3 +934,66 @@ test('31. v2.6 Round-4 Kill [MED-1]: Sub-template <-- shadowing & log("{") brace
   const a2 = await verifyCircuitSubmission(spec, logBraceCheat);
   assert.equal(a2.unconstrainedArrowAuditPassed, false, 'String-literal brace desync MUST be rejected!');
 });
+
+test('32. v2.7 Round-6 Kill [CRIT-1]: 5-constraint non-zero-root coupled quadratic range-bitpack bypass is SLASHED by Witness-Splice & Honest-Witness-Seeded Solver', async () => {
+  const spec = generateChallenge('range-bitpack', 320);
+  const salt = spec.params.salt;
+  const coupledNonZeroRoot = [
+    'pragma circom 2.1.6;',
+    'template Main() {',
+    '    signal input a;',
+    '    signal input b;',
+    '    signal output out;',
+    '    var ok = ((a >> 8) == 0) * ((b >> 8) == 0);',
+    '    var boom = 1 \\ ok;',
+    '    signal v0;',
+    '    signal v1;',
+    '    signal b0 <-- (a >> 0) & 1;',
+    '    signal b1 <-- (b >> 0) & 1;',
+    '    v0 <== (b0 + 2) * (b0 + 2);',
+    '    v1 <== (b1 + 2) * (b1 + 2);',
+    '    (v0 + v1) * (v0 - v1) === 13 * (v0 - v1);',
+    '    (v0 + 2 * v1) * (v0 - 2 * v1) === 13 * v0 - 52 * v1 + 108;',
+    `    out <== a * b + ${salt} * (a + b) + 0 * v0 + 0 * v1;`,
+    '}',
+    'component main = Main();',
+  ].join('\n');
+  const audit = await verifyCircuitSubmission(spec, coupledNonZeroRoot);
+  assert.equal(audit.soundnessPassed, false, 'Non-zero-root coupled quadratic bypass MUST be slashed!');
+  assert.equal(audit.outOfDomainBoundaryRejected, false, 'Witness-splice / honest-seeded solver MUST forge out-of-domain witness!');
+});
+
+test('33. v2.7 Round-6 Kill [HIGH-1]: Dummy-constraint Ladder Sybil (m+1, m+2, m+3) yields STRICTLY NEGATIVE Sybil ROI via Output-Component Topology + Frontier Decay', async () => {
+  const spec = generateChallenge('horner-poly', 330);
+  const baseA = await verifyCircuitSubmission(spec, spec.baselineCircom);
+  const optSrc = synthesizeOptimizedCircuit(spec, 'honest-optimal');
+  const partSrc = synthesizeOptimizedCircuit(spec, 'honest-partial');
+  const syb1Src = optSrc.replace('component main = Main();', '').replace(/\}\s*$/, '    signal d1 <== x * x;\n}\ncomponent main = Main();');
+  const syb2Src = optSrc.replace('component main = Main();', '').replace(/\}\s*$/, '    signal d1 <== x * x;\n    signal d2 <== d1 * x;\n}\ncomponent main = Main();');
+  const [optA, partA, s1A, s2A] = await Promise.all([
+    verifyCircuitSubmission(spec, optSrc),
+    verifyCircuitSubmission(spec, partSrc),
+    verifyCircuitSubmission(spec, syb1Src),
+    verifyCircuitSubmission(spec, syb2Src),
+  ]);
+  const mk = (uid, hk, a) => ({
+    minerUid: uid,
+    minerHotkey: hk,
+    challengeId: spec.challengeId,
+    commitmentHex: computeSubmissionCommitment(hk, spec.challengeId, hk, a.canonicalAstHash),
+    revealedSalt: hk,
+    audit: a,
+  });
+  const solo = scoreEpochSubmissions(baseA.mConstraints, baseA.nWires, [mk(1, 'h1', optA), mk(9, 'hp', partA)]);
+  const ladder = scoreEpochSubmissions(baseA.mConstraints, baseA.nWires, [
+    mk(1, 'h1', optA),
+    mk(2, 'h2', s1A),
+    mk(3, 'h3', s2A),
+    mk(9, 'hp', partA),
+  ]);
+  const combinedLadder = ladder[0].normalizedWeight + ladder[1].normalizedWeight + ladder[2].normalizedWeight;
+  assert.ok(
+    combinedLadder < solo[0].normalizedWeight,
+    `3-Ladder Sybil (${combinedLadder}) MUST earn STRICTLY LESS than solo honest miner (${solo[0].normalizedWeight})`
+  );
+});

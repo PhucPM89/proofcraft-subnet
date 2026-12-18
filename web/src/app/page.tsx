@@ -323,7 +323,7 @@ export default function ProofCraftDashboard() {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.6</h1>
+                <h1 className="text-lg font-bold tracking-tight text-white">ProofCraft v2.7</h1>
                 <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                   NETUID {deploymentData.netuid} · LIVE WEIGHTS
                 </span>
@@ -433,7 +433,7 @@ export default function ProofCraftDashboard() {
               <span>Adversarial Proof Suite</span>
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">39 / 39 PASS</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">41 / 41 PASS</div>
             <div className="mt-1 text-[11px] text-slate-400">
               Bit-Exact Yuma Weights · Jacobian 0-DOF Proof
             </div>
@@ -950,7 +950,7 @@ export default function ProofCraftDashboard() {
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6">
               <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
-                Verified 39 / 39 Adversarial Test Suite (31 Core circom2 + 8 Solidity Chain 945)
+                Verified 41 / 41 Adversarial Test Suite (33 Core circom2 + 8 Solidity Chain 945)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                 {[
@@ -976,6 +976,7 @@ export default function ProofCraftDashboard() {
                   'v2.5 Round-3 #26–27: Shift-Invariant Quadratic R1CS Hash defeats (A+1)*(B-2) Sybils + Main-Template Scoped AST Guard kills dead-template input pollution',
                   'v2.6 Round-4 #28–29: Tonelli-Shanks Univariate Quadratic + Dense RREF Unconditional Tier-2C Solver kills 3-R1CS quadratic stall & dropped top-bit ba[7] cheats',
                   'v2.6 Round-4 #30–31: Exact Pareto-Tie Sybil Clustering defeats 0-cost ideal rewrites + String-Stripped Sub-Template AST Guard kills <-- shadowing & log("{") desync',
+                  'v2.7 Round-6 #32–33: Witness-Splice & Honest-Witness-Seeded Solver kills 5-R1CS coupled non-zero-root quadratic bypasses + Output-Component Topology & Frontier Decay kills dummy-constraint Ladder Sybils',
                   'Solidity #1–8: EIP-712 spec-binding, 80/10/10 pull-payment, NetUID lock & 2-step owner',
                 ].map((item) => (
                   <div

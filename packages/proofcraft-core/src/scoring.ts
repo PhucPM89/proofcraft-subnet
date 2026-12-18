@@ -95,16 +95,22 @@ export function scoreEpochSubmissions(
 
   const astOwner = new Map<string, number>();
   const topoOwner = new Map<string, number>();
-  // Round-4 Fix [HIGH-1]: Cluster exact Pareto-frontier (mConstraints, nWires) ties so zero-cost
-  // ideal rewrites (`sel*(sel-1+b-a)+a` or `a*(x+c1)`) CANNOT multiply Sybil payouts!
-  const costOwner = new Map<string, number>();
+  // Round-6 HIGH-1 FIX: Count exact (mConstraints, nWires) Pareto ties NON-TRANSITIVELY
+  // (`costCounts`) instead of merging via Union-Find, so a Ladder Sybil padding to match an
+  // honest partial miner's (m, w) can NEVER drag the honest miner into the Sybil cluster!
+  const costCounts = new Map<string, number>();
+  let bestValidConstraints = Number.POSITIVE_INFINITY;
 
   submissions.forEach((sub, idx) => {
     const f = verifiedFlags[idx];
     if (!(f.commitValid && f.soundAndComplete && f.strictlyImproved)) return;
+    if (sub.audit.mConstraints > 0 && sub.audit.mConstraints < bestValidConstraints) {
+      bestValidConstraints = sub.audit.mConstraints;
+    }
     const ast = sub.audit.canonicalAstHash;
     const topo = sub.audit.r1csTopologyHash;
     const costKey = `${sub.audit.mConstraints}:${sub.audit.nWires}`;
+    costCounts.set(costKey, (costCounts.get(costKey) ?? 0) + 1);
     if (ast) {
       const prev = astOwner.get(ast);
       if (prev !== undefined) union(prev, idx);
@@ -115,9 +121,6 @@ export function scoreEpochSubmissions(
       if (prev !== undefined) union(prev, idx);
       else topoOwner.set(topo, idx);
     }
-    const prevCost = costOwner.get(costKey);
-    if (prevCost !== undefined) union(prevCost, idx);
-    else costOwner.set(costKey, idx);
   });
 
   const clusterSizes = new Map<number, number>();
@@ -203,15 +206,29 @@ export function scoreEpochSubmissions(
       };
     }
 
-    const dupSize = clusterSizes.get(find(idx)) ?? 1;
+    const topoClusterSize = clusterSizes.get(find(idx)) ?? 1;
+    // Apply exact (m, w) Pareto-tie crowding ONLY on the Pareto frontier (`m == bestValidConstraints`)
+    // so zero-cost ideal rewrites cannot multiply frontier payouts while dominated honest miners
+    // can NEVER be griefed by a Sybil padding constraints to match their (m, w)!
+    const costKey = `${sub.audit.mConstraints}:${sub.audit.nWires}`;
+    const frontierTieSize =
+      sub.audit.mConstraints === bestValidConstraints ? (costCounts.get(costKey) ?? 1) : 1;
+    const dupSize = Math.max(topoClusterSize, frontierTieSize);
     const reductionRatio = (baselineConstraints - sub.audit.mConstraints) / baselineConstraints;
     // 100% hardware-independent deterministic R1CS wire-efficiency factor (NO noisy wall-clock ms!)
     // Guarantees bit-for-bit identical u16 weights across all Validators for Yuma Consensus (vTrust = 1.0000).
     const wireFactor = Math.min(2.0, Math.max(0.5, Math.max(1, baselineWires) / Math.max(1, sub.audit.nWires)));
 
-    // Super-linear Sybil penalty (1 / dupSize^2): cloning across N Sybil UIDs STRICTLY REDUCES combined payout by 1/N!
+    // Super-linear Sybil penalty (1 / dupSize^2) + Round-6 HIGH-1 Pareto-Frontier Dominance Decay:
+    // Any dominated +1/+2/+3 dummy-constraint Ladder Sybil decays steeply by `(bestM / m)^6`!
     const sybilPenalty = 1 / (dupSize * dupSize);
-    const rawScore = Number((Math.pow(reductionRatio, 1.5) * Math.pow(wireFactor, 0.25) * sybilPenalty).toFixed(6));
+    const frontierFactor =
+      Number.isFinite(bestValidConstraints) && sub.audit.mConstraints > bestValidConstraints
+        ? Math.pow(bestValidConstraints / sub.audit.mConstraints, 6)
+        : 1;
+    const rawScore = Number(
+      (Math.pow(reductionRatio, 1.5) * Math.pow(wireFactor, 0.25) * sybilPenalty * frontierFactor).toFixed(6)
+    );
 
     return {
       minerUid: sub.minerUid,
